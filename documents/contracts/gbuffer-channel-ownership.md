@@ -17,8 +17,9 @@ ID 与 flag 表来自 `shader/glsl/common/shadingModel.glsl` 与 `source/materia
 
 两个必须写明的状态差异：
 
-- **已实现（有 evaluator 消费）**：`Unlit`(0)、`DefaultLit`(1)。
-- **保留但无消费者**：`Subsurface`(2)、`PreintegratedSkin`(3)、`ClearCoat`(4)、`SubsurfaceProfile`(5)、
+- **已实现（有 deferred evaluator 消费）**：`Unlit`(0)、`DefaultLit`(1)。
+- **仅前向**：`Cloth`(8) 的 [UE 4.27 经典 Cloth](cloth-ue4-runtime.md) 不写 GBuffer。
+- **保留但无 deferred 消费者**：`Subsurface`(2)、`PreintegratedSkin`(3)、`ClearCoat`(4)、`SubsurfaceProfile`(5)、
   `TwoSidedFoliage`(6)、`Hair`(7)、`Cloth`(8)、`Eye`(9) 的编码/解码分支**全部还在**，
   但 2026-09-12 的旧实现清理删掉了它们的 evaluator（见 `plan/rendering/archive/README.md`）。
   这些分支是**有意留存的 UE 对齐接口面**：重建模型时按论文接回自己的求值器，
@@ -101,7 +102,7 @@ high 4 bits = SelectiveOutputMask     (DecodeGBufferFlags,        gbufferCodec.g
 | 5 | `SubsurfaceProfile` | ✅ | 分支保留，无 evaluator |
 | 6 | `TwoSidedFoliage` | ✅ | 分支保留，无 evaluator |
 | 7 | `Hair` | ✅ | 分支保留，无 evaluator |
-| 8 | `Cloth` | ✅ | 分支保留，无 evaluator |
+| 8 | `Cloth` | ✅ | UE 4.27 经典 Cloth 仅前向；deferred 编解码分支保留，无消费者 |
 | 9 | `Eye` | ✅ | 分支保留，无 evaluator |
 | 10 | `SingleLayerWater` | ❌ 槽位保留 | 未实现 |
 | 11 | `ThinTranslucent` | ✅ | 输出壳为编译期 `#error` |
@@ -210,6 +211,8 @@ Forward-only 模型不分配 GBuffer 附件，也不做 GBuffer `customData` 编
 7. **更新本文档与 `documents/README.md`**。
 
 ## 7. 通道预算：Cloth 双闭包（2026-09-16 定案）
+
+本节是旧 deferred 设计，不适用于当前 `ForwardOpaque` 经典 Cloth。
 
 **定案**：`Cloth` = **8**（A 臂：Estévez 完整模型 —— Charlie 分布 + 式(3) 的 G + 式(4) 软化 + §5 分层，**`F` 取 1**；**对照臂**）；
 `ClothFiber` = **13**（B 臂：Sadeghi et al. 2013 microcylinder，**生产臂**，VulkanLearn 本地扩展）。

@@ -49,8 +49,8 @@ The root `vl_offline_core_tests` and `vl_offline_adapter_tests` /
 checks live under `tool/validation/offline/`; they are external validation
 scripts, not engine runtime-test flags. Supported inputs remain bounded to
 static meshes, explicit no-environment scenes,
-Lambert/ClothSheen/ClothFiber/AshikhminVelvet/AshikhminSatin/AshikhminSlantedVelvet
-configurations, directional or one-sided square area lighting, and the
+Lambert, ClothSheen, ClothFiber, the three Ashikhmin closures, TheOrderVelvet,
+TheOrderGgx and Ue4Cloth configurations, directional or one-sided square area lighting, and the
 documented texture/groom formats. Unsupported features fail preflight rather
 than silently falling back to DefaultLit. Large-texture synchronous preflight
 latency and cross-GPU/driver behavior are not yet characterized.
@@ -109,3 +109,28 @@ can exceed unit reflectance for f0=1, as the paper warns; do not clamp `R` or
 silently replace its distribution to make that case pass a white furnace.
 Degenerate UVs fail preflight and sessions own immutable material tables.
 No textured slanted Velvet, runtime ID, shader or GBuffer allocation is added.
+
+### The Order and UE4 Cloth
+
+`TheOrderVelvet` evaluates Neubelt and Pettineo 2013 Eq. (22)–(23): the
+normalized inverted Gaussian, empirical grazing denominator and
+Schlick-weighted diffuse term. `TheOrderGgx` replaces the specular distribution
+and masking with GGX and separable Smith as a local control. Both are offline-only.
+They accept `u_alpha` in `[0.02,1]` and linear RGB `u_baseColor` and `u_f0`
+in `[0,1]`, without texture inputs.
+
+`Ue4Cloth` uses the analytic desktop UE 4.27.2 `ClothBxDF` for delta light
+directions. It lerps GGX/Smith and InvGGX/Cloth visibility specular lobes with
+`u_cloth`, leaving Lambert diffuse unchanged. It accepts `u_roughness` in
+`[0.02,1]` and linear color channels and cloth weight in `[0,1]`.
+There are no texture inputs, UE GBuffer packing, mobile switches, UE IBL or
+UE finite-light approximations in the offline model. Integrating the analytic
+lobe over an area light in VL does not reproduce UE's finite-light code.
+
+`SC_paper_case_neubelt_pettineo_2013_fig6` compares the two The Order arms.
+`SC_paper_case_unreal_engine_4_27_cloth` compares The Order Velvet with the
+UE4 `Cloth=0` and `Cloth=1` endpoints. Both use local camera and lighting settings,
+not recovered metadata. Launch with `--offline --initial-scene <scene path>`;
+these reference materials intentionally reject realtime loading.
+See [the runtime contract](cloth-ue4-runtime.md)
+for the separate forward material.

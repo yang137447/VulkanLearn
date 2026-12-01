@@ -14,6 +14,41 @@ namespace
 {
     bool IsFiniteNumber(const nlohmann::json& value);
 
+    void ValidateClothClosure(
+        std::string_view shadingModel,
+        std::string_view renderMode,
+        const nlohmann::json& macros,
+        const nlohmann::json& overrides,
+        std::string_view path)
+    {
+        const auto checkSelector = [&](const char* name)
+        {
+            if (!macros.contains(name))
+                return false;
+            if (overrides.contains(name) || !macros.at(name).is_number_integer() ||
+                macros.at(name) != 1)
+            {
+                throw std::runtime_error(
+                    std::string(name) + " must be a fixed integer 1 in the material definition: " +
+                    std::string(path));
+            }
+            return true;
+        };
+        const bool ue4 = checkSelector("VL_CLOTH_UE4");
+        if ((shadingModel == "Cloth") != ue4 ||
+            (ue4 && macros.contains("VL_CLOTH_ASHIKHMIN")))
+        {
+            throw std::runtime_error(
+                "Cloth requires the exclusive VL_CLOTH_UE4 closure and Cloth shading model: " +
+                std::string(path));
+        }
+        if (ue4 && renderMode != "ForwardOpaque")
+        {
+            throw std::runtime_error(
+                "UE4 Cloth requires ForwardOpaque: " + std::string(path));
+        }
+    }
+
     void RequireObjectField(const nlohmann::json& json, std::string_view field, std::string_view context)
     {
         const std::string fieldName(field);
@@ -273,7 +308,10 @@ void MaterialAssetValidator::ValidateDefinition(
              materialJson["offlineModel"] != "ClothFiber" &&
              materialJson["offlineModel"] != "AshikhminVelvet" &&
              materialJson["offlineModel"] != "AshikhminSatin" &&
-             materialJson["offlineModel"] != "AshikhminSlantedVelvet"))
+             materialJson["offlineModel"] != "AshikhminSlantedVelvet" &&
+             materialJson["offlineModel"] != "TheOrderVelvet" &&
+             materialJson["offlineModel"] != "TheOrderGgx" &&
+             materialJson["offlineModel"] != "Ue4Cloth"))
             throw std::runtime_error("Unknown offlineModel in material definition: " +
                                      std::string(materialPath));
     }
@@ -325,6 +363,10 @@ void MaterialAssetValidator::ValidateDefinition(
             throw std::runtime_error("Material macros must be non-empty numeric values: " + std::string(materialPath));
         }
     }
+    ValidateClothClosure(
+        materialJson["shadingModel"].get<std::string>(),
+        renderStates.value("renderMode", std::string("Opaque")),
+        materialJson["macros"], nlohmann::json::object(), materialPath);
 
     for (const auto& [parameterName, parameterJson] : materialJson["parameters"].items())
     {
@@ -611,6 +653,9 @@ void MaterialAssetValidator::ValidateInstanceOverrides(
         renderMode,
         cullMode,
         materialInstancePath);
+    ValidateClothClosure(
+        shadingModel, renderMode, materialJson["macros"], macroOverrides,
+        materialInstancePath);
 }
 
 void MaterialAssetValidator::ValidateRenderStateCombination(
@@ -669,10 +714,10 @@ void MaterialAssetValidator::ValidateRenderStateCombination(
             "Eye shadingModel requires an explicit Eye render path: " +
             std::string(materialInstancePath));
     }
-    if (!usesEyeShadingModel && usesForwardOpaqueRenderMode)
+    if (!usesEyeShadingModel && shadingModel != "Cloth" && usesForwardOpaqueRenderMode)
     {
         throw std::runtime_error(
-            "Only Eye shadingModel may use an Eye forward render path: " +
+            "Only Eye or Cloth shadingModel may use ForwardOpaque: " +
             std::string(materialInstancePath));
     }
     if (usesThinTranslucentShadingModel !=
