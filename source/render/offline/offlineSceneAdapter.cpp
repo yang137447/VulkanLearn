@@ -60,6 +60,7 @@ Offline::SurfaceModel ParseModel(const nlohmann::json& material)
     if (model == "ClothFiber") return Offline::SurfaceModel::ClothFiber;
     if (model == "AshikhminVelvet") return Offline::SurfaceModel::AshikhminVelvet;
     if (model == "AshikhminSatin") return Offline::SurfaceModel::AshikhminSatin;
+    if (model == "Ue4Subsurface") return Offline::SurfaceModel::Ue4Subsurface;
     if (model == "AshikhminSlantedVelvet")
         return Offline::SurfaceModel::AshikhminSlantedVelvet;
     throw std::runtime_error("Unknown offlineModel: " + model);
@@ -128,6 +129,26 @@ void ApplyMaterial(const nlohmann::json& material,
         instance.roughness = FiniteNumber(params.at("u_roughness"), "u_roughness");
         if (instance.roughness <= 0 || instance.roughness > 1)
             throw std::runtime_error("u_roughness must be in (0,1]");
+    }
+    else if (instance.model == Offline::SurfaceModel::Ue4Subsurface)
+    {
+        RequireExactKeys(params, {"u_roughness", "u_baseColor", "u_f0",
+                                  "u_subsurfaceColor", "u_opacity",
+                                  "u_ambientOcclusion"},
+                         "UE4 Subsurface parameters");
+        instance.roughness = FiniteNumber(params.at("u_roughness"), "u_roughness");
+        instance.baseColor = Color(params.at("u_baseColor"), "u_baseColor");
+        instance.specularF0 = Color(params.at("u_f0"), "u_f0");
+        instance.subsurfaceColor =
+            Color(params.at("u_subsurfaceColor"), "u_subsurfaceColor");
+        instance.subsurfaceOpacity =
+            FiniteNumber(params.at("u_opacity"), "u_opacity");
+        instance.ambientOcclusion =
+            FiniteNumber(params.at("u_ambientOcclusion"), "u_ambientOcclusion");
+        if (instance.roughness < 0.02 || instance.roughness > 1.0 ||
+            instance.subsurfaceOpacity < 0.0 || instance.subsurfaceOpacity > 1.0 ||
+            instance.ambientOcclusion < 0.0 || instance.ambientOcclusion > 1.0)
+            throw std::runtime_error("Invalid UE4 Subsurface parameter range");
     }
     else if (instance.model == Offline::SurfaceModel::AshikhminVelvet)
     {

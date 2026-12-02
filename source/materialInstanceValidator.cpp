@@ -295,6 +295,90 @@ namespace
                 std::string(materialInstancePath));
         }
     }
+
+    void ValidateSubsurfaceEffectiveParameters(
+        const nlohmann::json& effectiveMaterialInstanceJson,
+        std::string_view materialInstancePath)
+    {
+        if (effectiveMaterialInstanceJson.at("shadingModel").get<std::string>() !=
+            "Subsurface")
+        {
+            return;
+        }
+
+        const auto& parameters = effectiveMaterialInstanceJson.at("parameters");
+        if (!parameters.contains("u_subsurfaceColor") ||
+            !parameters.contains("u_opacity") ||
+            !parameters.contains("u_specular") ||
+            !parameters.contains("u_pbrFactors"))
+        {
+            throw std::runtime_error(
+                "Subsurface effective parameters are incomplete: " +
+                std::string(materialInstancePath));
+        }
+
+        const auto& subsurfaceColor = parameters.at("u_subsurfaceColor");
+        if (!subsurfaceColor.is_array() || subsurfaceColor.size() != 4)
+        {
+            throw std::runtime_error(
+                "Subsurface color must be a four-component linear RGBA value: " +
+                std::string(materialInstancePath));
+        }
+        for (const auto& component : subsurfaceColor)
+        {
+            if (!IsFiniteClothValue(component) ||
+                component.get<double>() < 0.0 ||
+                component.get<double>() > 1.0)
+            {
+                throw std::runtime_error(
+                    "Subsurface color must be finite and within [0, 1]: " +
+                    std::string(materialInstancePath));
+            }
+        }
+        if (subsurfaceColor[3].get<double>() != 1.0)
+        {
+            throw std::runtime_error(
+                "Subsurface color alpha is reserved and must remain 1: " +
+                std::string(materialInstancePath));
+        }
+
+        const auto isUnitValue = [](const nlohmann::json& value)
+        {
+            return IsFiniteClothValue(value) &&
+                value.get<double>() >= 0.0 && value.get<double>() <= 1.0;
+        };
+        if (!isUnitValue(parameters.at("u_opacity")) ||
+            !isUnitValue(parameters.at("u_specular")))
+        {
+            throw std::runtime_error(
+                "Subsurface Opacity and Specular must be within [0, 1]: " +
+                std::string(materialInstancePath));
+        }
+
+        const auto& pbrFactors = parameters.at("u_pbrFactors");
+        if (!pbrFactors.is_array() || pbrFactors.size() != 4)
+        {
+            throw std::runtime_error(
+                "Subsurface u_pbrFactors must be a four-component value: " +
+                std::string(materialInstancePath));
+        }
+        for (const auto& component : pbrFactors)
+        {
+            if (!IsFiniteClothValue(component))
+            {
+                throw std::runtime_error(
+                    "Subsurface u_pbrFactors must be finite: " +
+                    std::string(materialInstancePath));
+            }
+        }
+        if (!isUnitValue(pbrFactors[0]) || !isUnitValue(pbrFactors[1]) ||
+            !isUnitValue(pbrFactors[2]))
+        {
+            throw std::runtime_error(
+                "Subsurface u_pbrFactors requires roughness, metallic and AO within [0, 1]: " +
+                std::string(materialInstancePath));
+        }
+    }
 }
 RenderMode MaterialInstanceValidator::ResolveRenderMode(
     const nlohmann::json& effectiveMaterialInstanceJson)
@@ -380,6 +464,7 @@ MaterialInstanceBuildPlan MaterialInstanceValidator::BuildLoadPlan(
     const std::string shadingModel =
         materialInstanceJson.at("shadingModel").get<std::string>();
     ValidateClothEffectiveParameters(materialInstanceJson, materialInstancePath);
+    ValidateSubsurfaceEffectiveParameters(materialInstanceJson, materialInstancePath);
 
     // RenderMode 决定 pass、混合和排序，ShadingModel 决定闭包数学；编辑器与
     // runtime 共用这组 renderer-independent 配对规则，pass 合同仍在下方单独校验。

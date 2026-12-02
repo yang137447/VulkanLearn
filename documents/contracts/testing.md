@@ -1461,6 +1461,7 @@ computer-use 实窗验收使用 `Generated/AssetModifySmoke-20261013/` 副本：
 | Performance 页（`source/editor/ui/editorPerformancePanel.*`、`ui/editor-workspace.*`、`editorDockingController.*`） | `editor_ui_tests --gtest_filter=EditorPerformancePanelTest.*:DockRmlTest.*` + 构建 `main` | 实窗截图中 Performance 页已填充，摘要与 `perf json` 同快照一致 |
 | 启动参数（`source/engine/launchOptions.*`） | `engine_launch_options_tests --gtest_brief=1` + 构建 `main` | 实际启动带该 flag 的场景 |
 | shader（`shader/glsl/**`） | 编译 `main`（启动即编译 shader，缓存命中/失效见 `contracts/shader-build-cache.md`） | `--shader-reload-test`、`--shader-compute-reload-test` |
+| UE4 Subsurface Forward-only（`shader/glsl/common/ue4Subsurface.glsl`、`M_subsurfaceUe4.*`、`source/render/offline/core/models/ue4Subsurface.cpp`、两条材质校验） | `vl_offline_core_tests --gtest_filter=Ue4Subsurface.*` + `main_editor --initial-scene Maps/SC_ue4_subsurface/SC_ue4_subsurface.json --exit-after-frames 5` | 真实出图；固定球体扫 `u_opacity` / AO / 背光位置 |
 | schema（`schema/*.schema.json`） | 该 schema 的校验脚本（见 `schema/README.md`） | 加载对应资产的场景是否能起 |
 | 门禁脚本本体（`tool/architecture-boundary-audit.ps1`） | 运行它自身 | `tool/architecture-final-validation.ps1` |
 

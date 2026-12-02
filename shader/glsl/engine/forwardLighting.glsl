@@ -101,12 +101,72 @@ ForwardLightingResult ShadeUnlitForwardSurface(in MaterialSurface surface)
     return result;
 }
 
+#if VL_SUBSURFACE_UE4
+ForwardLightingResult ShadeUe4SubsurfaceForwardSurface(in MaterialSurface surface)
+{
+    ForwardLightingResult result = CreateDefaultForwardLightingResult();
+#if defined(VL_FORWARD_DECLARE_SHADOWMAP_INPUT)
+    int cascadeIndex = 0;
+    result.shadow = CalculateCsmShadow(
+        shadowMap, surface.worldPosition, surface.worldNormal, cascadeIndex);
+    result.shadowCascadeIndex = ShadowCascadeDebugValue(cascadeIndex);
+#endif
+
+    vec3 normal = normalize(surface.worldNormal);
+    vec3 view = normalize(uboVP.cameraPosition - surface.worldPosition);
+    vec3 subsurfaceColor = clamp(surface.modelInputs.subsurface.color, 0.0, 1.0);
+
+    DirectLightOptions options = CreateDefaultDirectLightOptions();
+    options.useUe4Subsurface = true;
+    options.subsurfaceColor = subsurfaceColor;
+    options.subsurfaceOpacity = clamp(surface.opacity, 0.0, 1.0);
+    options.ambientOcclusion = clamp(surface.ambientOcclusion, 0.0, 1.0);
+    options.directionalVisibility = result.shadow;
+
+    LightingLobes direct = CalculateDirectLightingLobes(
+        localShadowMap,
+        normal,
+        surface.worldPosition,
+        uboVP.cameraPosition,
+        surface.baseColor,
+        surface.roughness,
+        surface.metallic,
+        surface.specular,
+        options);
+    result.directDiffuse = direct.diffuse;
+    result.directSpecular = direct.specular;
+    result.transmissionLighting = direct.transmission;
+    result.directLighting =
+        direct.diffuse + direct.specular + direct.transmission;
+
+    vec3 diffuseColor = surface.baseColor * (1.0 - surface.metallic);
+    result.indirectDiffuse = EvaluateIrradianceSH(normal) / PI *
+        (diffuseColor + subsurfaceColor);
+    result.indirectSpecular = CalculateSpecularIbl(
+        normal,
+        view,
+        surface.baseColor,
+        surface.roughness,
+        surface.metallic,
+        surface.specular);
+    result.indirectLighting =
+        result.indirectDiffuse + result.indirectSpecular;
+    result.finalColor = surface.emissiveColor + result.directLighting +
+        result.indirectLighting * surface.ambientOcclusion;
+    return result;
+}
+#endif
+
 ForwardLightingResult ShadeForwardSurfaceDetailed(in MaterialSurface surface)
 {
     switch (surface.shadingModel)
     {
         case SHADING_MODEL_UNLIT:
             return ShadeUnlitForwardSurface(surface);
+#if VL_SUBSURFACE_UE4
+        case SHADING_MODEL_SUBSURFACE:
+            return ShadeUe4SubsurfaceForwardSurface(surface);
+#endif
         // 旧实现清理（2026-09-12）后只剩 DefaultLit 与 Unlit；ClearCoat / ThinTranslucent /
         // Hair / Cloth / TwoSidedFoliage / Eye 的 case 随各自实现删除，按论文重建时逐个接回。
         // 未实现的 ShadingModelID 会落到 default（= DefaultLit），这正是 A-07 记录的风险，
