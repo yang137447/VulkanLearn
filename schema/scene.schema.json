@@ -957,6 +957,17 @@
                     "type": "number",
                     "minimum": 0,
                     "maximum": 1
+                },
+                "shadowSourceAngle": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 8
+                },
+                "filtering": {
+                    "enum": [
+                        "pcf",
+                        "pcss"
+                    ]
                 }
             },
             "additionalProperties": false

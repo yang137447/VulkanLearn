@@ -40,6 +40,10 @@ struct RenderResource
     vk::Format format;
     VL::RHISamplerHandle samplerHandle;
     vk::Sampler sampler;
+    // PCSS blocker search 使用只读、nearest、clamp-to-edge 的原始深度采样器。
+    // 它与 comparison sampler 共享同一张 image，不复制资源。
+    VL::RHISamplerHandle rawSamplerHandle;
+    vk::Sampler rawSampler;
     uint32_t width;
     uint32_t height;
     uint32_t arrayLayers = 1;

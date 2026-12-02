@@ -421,12 +421,21 @@ RuntimeResult<CompiledRenderGraph> RenderGraphCompiler::Compile(const nlohmann::
         }
         pass.pipelineState = std::move(pipelineStateResult.Value());
         pass.inputDescriptors = std::move(inputResult.Value());
+        // 同一 pass 可以把同一资源绑定到多个 shader 槽（例如 shadowMap 的
+        // comparison sampler 与 PCSS blocker-search raw sampler）。布局屏障与
+        // 资源访问记录按资源去重，否则会对同一 image 连续录制两次
+        // attachment -> shaderRead 屏障，第二次 oldLayout 已经失效。
         pass.inputResources.reserve(pass.inputDescriptors.size());
+        std::unordered_set<std::string> uniqueInputResources;
         for (const CompiledRenderGraphPassInputDescriptor& inputDescriptor : pass.inputDescriptors)
         {
             if (inputDescriptor.source == "renderGraph")
             {
-                pass.inputResources.push_back(inputDescriptor.resource);
+                if (uniqueInputResources.insert(
+                        inputDescriptor.resource).second)
+                {
+                    pass.inputResources.push_back(inputDescriptor.resource);
+                }
             }
         }
         pass.outputResources = std::move(outputResult.Value());

@@ -44,4 +44,8 @@ vec4 fogParams3;
 // 地形 TCS 用屏幕空间边长决定细分因子，远处不会按世界距离继续过采样。
 vec4 viewportParams;
 
+// CSM PCSS：x = tan(sourceAngle / 2)，y = blocker search 半径（texel），
+// z 保留，w = 1 表示启用。放在末尾以保持既有字段偏移不变。
+vec4 shadowFilteringParameters;
+
 #endif

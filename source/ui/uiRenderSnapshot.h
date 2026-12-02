@@ -104,6 +104,8 @@ struct UiViewModelSnapshot
     float csmShadowBias = 0.5f;
     float csmShadowSlopeBias = 0.5f;
     float csmShadowCascadeBiasDistribution = 1.0f;
+    float csmShadowSourceAngle = 3.0f;
+    bool csmPcssEnabled = true;
     float environmentIntensity = 1.0f;
     float sunIntensity = 1.0f;
     uint64_t environmentActiveGeneration = 0;

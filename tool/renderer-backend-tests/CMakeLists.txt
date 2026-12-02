@@ -24,10 +24,12 @@ add_executable(vl_renderer_backend_tests
     particle_mesh_material_test.cpp
     particle_skeletal_dissolve_test.cpp
     local_shadow_math_test.cpp
+    pcss_shadow_test.cpp
     volumetric_fog_test.cpp
     light_culling_test.cpp
     pass_pipeline_contract_test.cpp
     ${PROJECT_SOURCE_DIR}/source/render/shadow/localShadowMath.cpp
+    ${PROJECT_SOURCE_DIR}/source/render/shadow/csmSettings.cpp
     ${PROJECT_SOURCE_DIR}/source/render/lightCulling/lightCulling.cpp
     buffer_to_image_regions_test.cpp
     frame_epoch_ring_test.cpp

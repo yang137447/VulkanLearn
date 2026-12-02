@@ -279,6 +279,10 @@ public:
     bool SetCsmShadowCascadeBiasDistribution(
         float value,
         std::string& outMessage);
+    bool SetCsmShadowSourceAngle(float value, std::string& outMessage);
+    bool SetCsmShadowFiltering(
+        VL::CsmShadowFiltering filtering,
+        std::string& outMessage);
     void ReleaseSwapchainDependentResources();
     void RebuildSwapchainDependentResources();
     void RebuildRenderGraphDependentResources();

@@ -158,6 +158,8 @@ struct UiEnvironmentLightingSection
     float csmShadowBias = 0.5f;
     float csmShadowSlopeBias = 0.5f;
     float csmShadowCascadeBiasDistribution = 1.0f;
+    float csmShadowSourceAngle = 3.0f;
+    bool csmPcssEnabled = true;
     float environmentIntensity = 1.0f;
     float sunIntensity = 1.0f;
     uint64_t environmentActiveGeneration = 0;
@@ -261,7 +263,9 @@ inline bool UiEnvironmentLightingSection::operator==(
                csmCastShadows, csmDynamicShadowDistance, csmDynamicShadowCascades,
                csmCascadeDistributionExponent, csmCascadeTransitionFraction,
                csmShadowDistanceFadeoutFraction, csmShadowBias, csmShadowSlopeBias,
-               csmShadowCascadeBiasDistribution, environmentIntensity, sunIntensity,
+               csmShadowCascadeBiasDistribution, csmShadowSourceAngle,
+               csmPcssEnabled,
+               environmentIntensity, sunIntensity,
                environmentActiveGeneration, environmentPendingGeneration,
                environmentUpdateStage, environmentCubemapFacesCompleted,
                environmentCubemapFaceCount, environmentShUpdatesCompleted,
@@ -274,7 +278,9 @@ inline bool UiEnvironmentLightingSection::operator==(
                other.csmDynamicShadowCascades, other.csmCascadeDistributionExponent,
                other.csmCascadeTransitionFraction, other.csmShadowDistanceFadeoutFraction,
                other.csmShadowBias, other.csmShadowSlopeBias,
-               other.csmShadowCascadeBiasDistribution, other.environmentIntensity,
+               other.csmShadowCascadeBiasDistribution, other.csmShadowSourceAngle,
+               other.csmPcssEnabled,
+               other.environmentIntensity,
                other.sunIntensity, other.environmentActiveGeneration,
                other.environmentPendingGeneration, other.environmentUpdateStage,
                other.environmentCubemapFacesCompleted, other.environmentCubemapFaceCount,

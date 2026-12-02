@@ -110,11 +110,13 @@ bool HasRenderResourceHandles(const RenderResource& resource)
         resource.imageViewHandle.IsValid() ||
         !resource.imageViewHandles.empty() ||
         resource.samplerHandle.IsValid() ||
+        resource.rawSamplerHandle.IsValid() ||
         resource.image ||
         resource.memory ||
         resource.imageView ||
         !resource.imageViews.empty() ||
-        resource.sampler;
+        resource.sampler ||
+        resource.rawSampler;
 }
 
 void ClearRenderResourceFields(RenderResource& resource)
@@ -128,6 +130,8 @@ void ClearRenderResourceFields(RenderResource& resource)
     resource.imageViewHandles.clear();
     resource.samplerHandle = VL::RHISamplerHandle();
     resource.sampler = nullptr;
+    resource.rawSamplerHandle = VL::RHISamplerHandle();
+    resource.rawSampler = nullptr;
 }
 
 void DestroyImageViews(
@@ -146,6 +150,19 @@ void DestroyImageViews(
     }
     resource.imageViews.clear();
     resource.imageViewHandles.clear();
+}
+
+void DestroyRawSampler(
+    RenderResource& resource,
+    VL::RendererBackendVulkan& rendererBackend)
+{
+    if (!resource.rawSampler)
+    {
+        return;
+    }
+    rendererBackend.DestroySampler(resource.rawSampler);
+    resource.rawSampler = nullptr;
+    resource.rawSamplerHandle = VL::RHISamplerHandle();
 }
 
 RenderResource TakeRenderResource(RenderResource& resource)
@@ -169,13 +186,15 @@ struct RetiredRenderGraphImageResource
 
         if (resource.imageHandle.IsValid() ||
             resource.imageViewHandle.IsValid() ||
-            resource.samplerHandle.IsValid())
+            resource.samplerHandle.IsValid() ||
+            resource.rawSamplerHandle.IsValid())
         {
             DestroyImageViews(resource, *rendererBackend);
             rendererBackend->DestroyImageResource(
                 resource.imageHandle,
                 resource.imageViewHandle,
                 resource.samplerHandle);
+            DestroyRawSampler(resource, *rendererBackend);
             ClearRenderResourceFields(resource);
             return;
         }
@@ -186,6 +205,7 @@ struct RetiredRenderGraphImageResource
             resource.memory,
             resource.imageView,
             resource.sampler);
+        DestroyRawSampler(resource, *rendererBackend);
     }
 };
 
@@ -542,6 +562,22 @@ RenderResource RenderGraph::CreateRenderResource(
         resource.samplerHandle =
             rendererBackend.GetSamplerHandle(
                 resource.sampler);
+        if (bIsDepthFormat)
+        {
+            // 同一张深度图额外创建一个 nearest / clamp-to-edge 的原始深度
+            // sampler。comparison sampler 无法读取原始 texel 深度，而 PCSS
+            // 的 blocker search 必须先拿到未比较的 depth。
+            resource.rawSampler =
+                rendererBackend.Create2DSampler(
+                    vk::Filter::eNearest,
+                    vk::SamplerAddressMode::eClampToEdge,
+                    false,
+                    "SamplerRaw: " +
+                        resource.name);
+            resource.rawSamplerHandle =
+                rendererBackend.GetSamplerHandle(
+                    resource.rawSampler);
+        }
         if (resource.name == "terrainFeedbackDepth" ||
             resource.name == "terrainQualityWinner0" || resource.name == "terrainQualityWinner1" ||
             resource.name.rfind("sceneViewportOutput_", 0) == 0)
@@ -604,13 +640,15 @@ void RenderGraph::DestroyRenderResource(
 
     if (resource.imageHandle.IsValid() ||
         resource.imageViewHandle.IsValid() ||
-        resource.samplerHandle.IsValid())
+        resource.samplerHandle.IsValid() ||
+        resource.rawSamplerHandle.IsValid())
     {
         DestroyImageViews(resource, rendererBackend);
         rendererBackend.DestroyImageResource(
             resource.imageHandle,
             resource.imageViewHandle,
             resource.samplerHandle);
+        DestroyRawSampler(resource, rendererBackend);
         ClearRenderResourceFields(resource);
         return;
     }
@@ -621,6 +659,7 @@ void RenderGraph::DestroyRenderResource(
         resource.memory,
         resource.imageView,
         resource.sampler);
+    DestroyRawSampler(resource, rendererBackend);
 }
 
 Renderpass RenderGraph::CreateRenderpass(

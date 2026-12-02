@@ -68,7 +68,8 @@
         "resource": {
             "type": "可选资源类型。默认 texture2D；CSM shadowMap 与 volumetricFog 使用 texture2DArray。",
             "arrayLayers": "texture2DArray 的物理数组层数。CSM 将它作为最大级联容量；场景 directionalLight.shadow.dynamicShadowCascades 决定活动级联数。",
-            "clearColor": "可选四分量颜色清除值；未提供时沿用颜色附件默认灰底 0.2,0.2,0.2,1。"
+            "clearColor": "可选四分量颜色清除值；未提供时沿用颜色附件默认灰底 0.2,0.2,0.2,1。",
+            "depthSampling": "pass input 可选采样模式：缺省 compare 使用 sampler2DArrayShadow；raw 使用同一深度图的 nearest 原始深度 sampler2DArray，供 PCSS blocker search 读取未比较深度。"
         },
         "output": {
             "resource": "当前 pass 输出的逻辑资源名。",
@@ -1070,6 +1071,11 @@
                 {
                     "resource": "dbufferEmissive",
                     "binding": 16
+                },
+                {
+                    "resource": "shadowMap",
+                    "binding": 17,
+                    "depthSampling": "raw"
                 }
             ],
             "output": [
@@ -1122,6 +1128,11 @@
                 {
                     "resource": "dbufferEmissive",
                     "binding": 7
+                },
+                {
+                    "resource": "shadowMap",
+                    "binding": 8,
+                    "depthSampling": "raw"
                 }
             ],
             "output": [
@@ -1222,6 +1233,11 @@
                 {
                     "resource": "gbufferA",
                     "binding": 9
+                },
+                {
+                    "resource": "shadowMap",
+                    "binding": 10,
+                    "depthSampling": "raw"
                 }
             ],
             "output": [

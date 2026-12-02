@@ -561,6 +561,29 @@ RuntimeResult<std::vector<CompiledRenderGraphPassInputDescriptor>> CompilePassIn
         CompiledRenderGraphPassInputDescriptor descriptor;
         descriptor.resource = resourceName;
         descriptor.source = source;
+        if (inputNode.contains("depthSampling"))
+        {
+            if (!inputNode["depthSampling"].is_string())
+            {
+                return RuntimeResult<std::vector<CompiledRenderGraphPassInputDescriptor>>::Failure(MakeCompileError(
+                    "RenderGraphCompiler.InvalidPassInputDepthSampling",
+                    "Render graph pass input depthSampling must be a string.",
+                    passName + ":" + resourceName));
+            }
+            const std::string depthSampling =
+                inputNode["depthSampling"].get<std::string>();
+            if (depthSampling == "raw")
+            {
+                descriptor.rawDepth = true;
+            }
+            else if (depthSampling != "compare")
+            {
+                return RuntimeResult<std::vector<CompiledRenderGraphPassInputDescriptor>>::Failure(MakeCompileError(
+                    "RenderGraphCompiler.InvalidPassInputDepthSampling",
+                    "Render graph pass input depthSampling must be compare or raw.",
+                    passName + ":" + resourceName));
+            }
+        }
         if (inputNode.contains("binding"))
         {
             if (!inputNode["binding"].is_number_unsigned())

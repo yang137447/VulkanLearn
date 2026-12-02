@@ -9,6 +9,12 @@
     #include "../materialGBufferOutput.glsl"
 #else
     #define VL_FORWARD_DECLARE_SHADOWMAP_INPUT
+    // opaque 的 set 3 binding 8 空闲；transparent 的 8 已被 sceneColorCopy 占用。
+    #if defined(RENDER_MODE_FORWARD_OPAQUE)
+        #define VL_FORWARD_SHADOWMAP_RAW_BINDING 8
+    #else
+        #define VL_FORWARD_SHADOWMAP_RAW_BINDING 10
+    #endif
     #include "../materialForwardOutput.glsl"
     #include "../decalComposite.glsl"
     // Forward opaque 在 deferredLighting 之后运行；DBuffer 仍由 decals pass

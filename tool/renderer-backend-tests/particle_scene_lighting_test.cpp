@@ -729,7 +729,7 @@ TEST(LocalShadowSampling, LightingEntryPointsConsumeShadowSampler)
 
     const std::string deferredPass =
         ReadSource("shader/glsl/pass/deferredLighting.frag");
-    EXPECT_TRUE(Contains(deferredPass, "shadowMap,\n        localShadowMap);"));
+    EXPECT_TRUE(Contains(deferredPass, "shadowMapRaw,\n        localShadowMap);"));
 
     const std::string forward =
         ReadSource("shader/glsl/engine/forwardLighting.glsl");

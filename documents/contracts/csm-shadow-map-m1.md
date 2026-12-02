@@ -23,6 +23,10 @@ shadow maps.
   - `shadowBias`
   - `shadowSlopeBias`
   - `shadowCascadeBiasDistribution`
+  - `shadowSourceAngle` (degrees; `0` disables PCSS and falls back to fixed PCF;
+    C++ default `3.0`)
+  - `filtering`: `"pcss"` (default) or `"pcf"`; an explicit, runtime-switchable
+    filter mode that does not depend on the source-angle value
 - C++ `CsmSettings` defaults apply when the primary directional light omits
   `shadow`.
 
@@ -39,7 +43,10 @@ The runtime derives the internal per-cascade receiver bias:
 - `constantDepthBias = shadowBias * 0.006 *
   (1 + shadowCascadeBiasDistribution * cascadeIndex)`
 - `slopeMultiplier = shadowSlopeBias * 8`
-- the derived values are implementation data and are not serialized
+- `worldPerTexel = 2 / (abs(projection[0][0]) * shadowMapWidth)`
+- `worldPerNdcDepth = 1 / abs(projection[2][2])`
+- the derived values are implementation data and are not serialized; the two
+  projection scales are packed into `shadowBias[cascadeIndex].z/.w`
 
 `cascadeDistributionExponent` places split `i` at
 `pow((i + 1) / cascadeCount, exponent)` across the dynamic shadow distance.
@@ -96,26 +103,52 @@ does not reparse raw RenderGraph JSON.
   - `y`: shadow distance fadeout fraction
   - `z`: active cascade count
   - `w`: dynamic shadow distance
+- `vec4 shadowFilteringParameters`
+  - `x`: `tan(shadowSourceAngle / 2)`
+  - `y`: PCSS blocker-search radius in shadow-map texels
+  - `z`: reserved
+  - `w`: `1` when PCSS is enabled, `0` for fixed PCF
 
 Shadow sampling uses `sampler2DArrayShadow`. The selected cascade layer comes
 from camera view-space depth compared against `cascadeSplits`.
-The receiver applies slope-aware derived bias and a four-tap bilinear PCF
-kernel. Inside the configured transition fraction, the shader samples the
-current and next cascades and blends their visibility. The final section of the
-dynamic shadow distance fades the result to fully lit. The depth-compare sampler
-uses a lit clamp-to-border value so taps outside a cascade cannot wrap to the
-opposite edge.
+The receiver applies slope-aware derived bias, then runs PCSS when
+`shadowFilteringParameters.w > 0.5`: a 16-tap Poisson blocker search reads the
+same layer through a separate raw-depth `sampler2DArray`, the average blocker
+depth determines the penumbra radius, and a second 16-tap Poisson kernel filters
+visibility through the comparison sampler. Near contact the radius collapses to
+the fixed four-tap PCF kernel; large angles and distant blockers are clamped to
+the configured search radius. Inside the configured transition fraction, the
+shader samples the current and next cascades and blends their visibility. The
+final section of the dynamic shadow distance fades the result to fully lit. The
+depth-compare sampler uses a lit clamp-to-border value so taps outside a cascade
+cannot wrap to the opposite edge.
 
 Shadow projection and filtering have separate shader ownership:
 
 - `common/lighting.glsl` selects the cascade, projects the receiver, and applies
   receiver bias.
-- `common/shadowFiltering.glsl` owns hardware comparison sampling, the current
-  four-tap PCF kernel, and the `FilterShadowMap()` policy entry point.
+- `common/shadowFiltering.glsl` owns hardware comparison sampling, the fixed
+  four-tap PCF kernel, the PCSS blocker search, and the
+  `FilterShadowMap()` / `FilterShadowMapPcss()` policy entry points.
 
-The current four-tap kernel still uses hardware linear comparison filtering for
-each tap. Future quality tiers should select their filtering implementation at
-`FilterShadowMap()` instead of duplicating CSM projection or bias logic.
+The `shadowFilteringParameters.w == 0` path keeps the four-tap hardware PCF.
+`shadow.filtering = "pcf"` forces that path even when `shadowSourceAngle > 0`;
+`shadow.filtering = "pcss"` enables the PCSS path (with its per-fragment
+near-contact PCF fallback). The debug console exposes
+`csmshadowfiltering <pcss|pcf>` for runtime switching; it travels through
+`RuntimeCommandType::SetCsmShadowFiltering`.
+Particle CSM sampling and the volumetric-fog compute pass do not bind the raw
+depth sampler; they keep the PCF-only `CalculateCsmShadow()` overload. The
+deferred and forward material lighting paths bind both views:
+
+- `deferredLighting`: comparison sampler at set 3 binding 9, raw depth at 17
+- `forwardOpaque`: comparison at 0, raw depth at 8
+- `forwardTransparent`: comparison at 0, raw depth at 10
+
+The render graph input that requests the raw view declares
+`"depthSampling": "raw"`. A resource may appear twice in one pass input list;
+the compiler deduplicates `inputResources` for barriers while keeping both
+descriptor bindings.
 
 Shadow caster rendering has one common path plus generated or explicit material
 paths:
@@ -257,6 +290,7 @@ The current panel exposes:
 - Shadow Bias
 - Shadow Slope Bias
 - Shadow Cascade Bias Distribution
+- Shadow Source Angle
 - full and cascade-index debug views
 
 `RenderSystem` owns the live values and invalidates cached cascade frame data
@@ -266,5 +300,6 @@ object. Slider movement never writes to disk. Loading or switching scenes
 applies that scene's shadow settings through the normal World/RenderGraph
 transaction.
 
-M1 intentionally does not implement screen-space shadow masks, custom PCF, or
-frame-spread cascade updates.
+PCSS is the current CSM filtering path for deferred and forward material
+lighting. Screen-space shadow masks, particle/fog PCSS, and frame-spread
+cascade updates remain out of scope.

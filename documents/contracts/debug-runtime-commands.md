@@ -29,6 +29,18 @@ screenshot debug_view.bmp
 
 截图是显式调试操作，只在请求发生的帧等待该帧 fence；正常帧路径不增加同步开销。`Screenshot saved: <path>` 诊断仍在同一帧打印，内容/朝向/格式与旧实现一致。
 
+## CSM Shadow Filtering
+
+```text
+csmshadowfiltering pcss
+csmshadowfiltering pcf
+```
+
+切换当前主方向光 CSM 的过滤路径：`pcss` 使用 blocker search 与可变半径 PCF，
+`pcf` 固定使用四 tap PCF。命令通过 `RuntimeCommandType::SetCsmShadowFiltering`
+在 GT 命令点执行，只改 `CsmRuntime` 的运行时设置，不写场景资产；`shadow.filtering`
+才是场景持久化字段。切换不需要重编译 shader。
+
 ## Particle Dump
 
 ```text

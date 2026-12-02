@@ -470,6 +470,10 @@ void UiSubsystem::ApplyChangedSections(UiSectionMask changed)
         lastViewModel.csmShadowSlopeBias = environment.csmShadowSlopeBias;
         lastViewModel.csmShadowCascadeBiasDistribution =
             environment.csmShadowCascadeBiasDistribution;
+        lastViewModel.csmShadowSourceAngle =
+            environment.csmShadowSourceAngle;
+        lastViewModel.csmPcssEnabled =
+            environment.csmPcssEnabled;
         lastViewModel.environmentIntensity = environment.environmentIntensity;
         lastViewModel.sunIntensity = environment.sunIntensity;
         lastViewModel.environmentActiveGeneration = environment.environmentActiveGeneration;
