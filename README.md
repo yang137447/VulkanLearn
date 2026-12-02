@@ -680,3 +680,4 @@ while (running) {
 - `documents/`: 正式设计文档和规划文档
 - `extern/`: 第三方库 (SDL3, Assimp, GLM, Tracy, NVTX 等)
 - `tool/game-export/`、`tool/validate-game-package.ps1`: game flavor 导出闭包与包验证
+- `tool/dye/`: 谪星 LOD 染色预览资产生成与截图；输入来自 dpOptimize 的 bake 预览载荷
