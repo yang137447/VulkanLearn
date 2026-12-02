@@ -90,7 +90,7 @@ void main()
     outputVertex.texCoord1 = vertex.texCoord1;
     outputVertex.worldTangent = vec4(
         GetDirection_WS(modelMatrix, vertex.localTangent.xyz),
-        vertex.localTangent.w);
+        vertex.localTangent.w * (determinant(mat3(modelMatrix)) < 0.0 ? -1.0 : 1.0));
 
     gl_Position = outputVertex.clipPosition;
     v2f = CreateMaterialVaryings(outputVertex);

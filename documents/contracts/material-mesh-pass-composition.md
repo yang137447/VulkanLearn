@@ -61,6 +61,11 @@ MaterialInputs EvaluateMaterialInputs(in MaterialFunctionContext context);
 世界空间和裁剪空间变换。片元 Evaluation 只填 `MaterialInputs`，不得调用
 `ApplyAlphaClip()`；需要 coverage 的模板在消费 Surface 后统一执行 Clip。
 
+Base 与带 opacity mask 的 ShadowDepth 在世界空间切线的 `w` 中计入最终模型矩阵的
+行列式符号，包含实例变换的镜像。`M_pbr` 的 `USE_AUTHORED_NORMAL_ORIENTATION` 默认
+关闭；启用时，双面材质保留变换后的作者法线和底层法线，不因 `gl_FrontFacing` 翻转。
+该宏只改变法线方向，不改变剔除、覆盖率或深度状态。
+
 当前支持 `vertexFactoryKey = StaticMesh`、`SkinnedMesh` 和 `TressFXStrands`，
 共享固定顶点输入 locations。TressFXStrands 在 Base 模板、材质求值前执行相机朝向 ribbon
 展开；中心线位置由 Object Set 2 binding 3 的 SSBO 提供；只允许 Unlit 或 DefaultLit

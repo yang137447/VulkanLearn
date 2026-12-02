@@ -94,7 +94,7 @@ MaterialInputs EvaluateMFPbrInputs(in MaterialFunctionContext context)
             TransformMaterialNormalToWorld(context, bottomNormalTS);
     #endif
 
-    #if MATERIAL_TWO_SIDED
+    #if MATERIAL_TWO_SIDED && !USE_AUTHORED_NORMAL_ORIENTATION
         // 双面材质翻面时顶层和底层法线必须同步翻转，避免落在不同半球。
         inputs.normal = gl_FrontFacing ? inputs.normal : -inputs.normal;
         inputs.modelInputs.clearCoat.bottomNormal =
