@@ -17,10 +17,11 @@ ID 与 flag 表来自 `shader/glsl/common/shadingModel.glsl` 与 `source/materia
 
 两个必须写明的状态差异：
 
-- **已实现（有 deferred evaluator 消费）**：`Unlit`(0)、`DefaultLit`(1)。
-- **仅前向**：`Cloth`(8) 的 [UE 4.27 经典 Cloth](cloth-ue4-runtime.md) 不写 GBuffer。
-- **保留但无 deferred 消费者**：`Subsurface`(2)、`PreintegratedSkin`(3)、`ClearCoat`(4)、`SubsurfaceProfile`(5)、
-  `TwoSidedFoliage`(6)、`Hair`(7)、`Cloth`(8)、`Eye`(9) 的编码/解码分支**全部还在**，
+- **已实现（有 evaluator 消费）**：`Unlit`(0)、`DefaultLit`(1)。
+- **仅前向**：`Cloth`(8) 的 [UE 4.27 经典 Cloth](cloth-ue4-runtime.md) 与
+  `Subsurface`(2) 的 [UE 4.27 经典 Subsurface](subsurface-ue4-runtime.md) 不写 GBuffer。
+- **保留但无 deferred 消费者**：`PreintegratedSkin`(3)、`ClearCoat`(4)、`SubsurfaceProfile`(5)、
+  `TwoSidedFoliage`(6)、`Hair`(7)、`Eye`(9) 的编码/解码分支**全部还在**，
   但 2026-09-12 的旧实现清理删掉了它们的 evaluator（见 `plan/rendering/archive/README.md`）。
   这些分支是**有意留存的 UE 对齐接口面**：重建模型时按论文接回自己的求值器，
   **不要**把"分支还在"读成"模型已实现"。
@@ -96,7 +97,7 @@ high 4 bits = SelectiveOutputMask     (DecodeGBufferFlags,        gbufferCodec.g
 | --- | --- | --- | --- |
 | 0 | `Unlit` | ✅ | ✅ 已实现（forward） |
 | 1 | `DefaultLit` | ✅ | ✅ 已实现（forward + deferred） |
-| 2 | `Subsurface` | ✅ | 分支保留，无 evaluator |
+| 2 | `Subsurface` | ✅ | ✅ 已实现（Forward-only；不消费 GBuffer 通道） |
 | 3 | `PreintegratedSkin` | ✅ | 分支保留，无 evaluator |
 | 4 | `ClearCoat` | ✅ | 分支保留，无 evaluator |
 | 5 | `SubsurfaceProfile` | ✅ | 分支保留，无 evaluator |
@@ -150,6 +151,10 @@ high 4 bits = SelectiveOutputMask     (DecodeGBufferFlags,        gbufferCodec.g
 | 7 `Hair` | normal, a=0 | hairScatter, specular, roughness | baseColor（decode 成 `sigma_a`） | oct(normal).xy, backlit.z | `precomputedShadowFactors` | xy=velocity | tangent.xyz, **tangent.w = handedness** | emissive, opacity |
 | 8 `Cloth` | normal, a=0 | metallic, 0.5, roughness（decode 强制 metallic=0） | baseColor, AO | sheenColor.rgb, sheenRoughness.a | `precomputedShadowFactors` | xy=velocity | tangent.xyz, **a(=.w) = 5+5 bit (anisotropy, cross)** | emissive, opacity |
 | 9 `Eye` | cornea normal, a=0 | corneaIor, causticStrength, roughness | irisColor, AO | irisUv.xy, packed profile.z（**独占并版本化**）, irisMask.a | scleraColor.rgb, irisRadius.a | xy=velocity, **z=pupil/iris, w=limbus/iris** | irisNormal.xyz, irisDistance.a | emissive, opacity |
+
+`Subsurface`(2) 当前只走 `ForwardOpaque`，不写 GBuffer；上表第 2 行是旧 deferred 编码的历史账本，
+不是当前实现的通道占用。若要把它升级为 deferred 模型，必须同时补 encode/decode、两条 dispatch、
+材质校验和 `opacity` 往返，不能只复用旧行。
 
 补充事实：
 

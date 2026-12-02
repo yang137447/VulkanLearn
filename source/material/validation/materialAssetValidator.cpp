@@ -14,12 +14,15 @@ namespace
 {
     bool IsFiniteNumber(const nlohmann::json& value);
 
-    void ValidateClothClosure(
+    void ValidateUe4ForwardModelClosure(
         std::string_view shadingModel,
         std::string_view renderMode,
         const nlohmann::json& macros,
         const nlohmann::json& overrides,
-        std::string_view path)
+        std::string_view path,
+        const char* modelName,
+        const char* selectorName,
+        const char* forbiddenMacro)
     {
         const auto checkSelector = [&](const char* name)
         {
@@ -34,19 +37,47 @@ namespace
             }
             return true;
         };
-        const bool ue4 = checkSelector("VL_CLOTH_UE4");
-        if ((shadingModel == "Cloth") != ue4 ||
-            (ue4 && macros.contains("VL_CLOTH_ASHIKHMIN")))
+        const bool ue4 = checkSelector(selectorName);
+        // 每个基线模型都要求 selector 与 ShadingModel 互为充要条件；Cloth 额外排斥
+        // Ashikhmin 研究分支的 selector，避免两条实现同时打开。
+        if ((shadingModel == modelName) != ue4 ||
+            (ue4 && forbiddenMacro != nullptr && macros.contains(forbiddenMacro)))
         {
             throw std::runtime_error(
-                "Cloth requires the exclusive VL_CLOTH_UE4 closure and Cloth shading model: " +
+                std::string(modelName) + " requires the exclusive " + selectorName +
+                " closure and " + modelName + " shading model: " +
                 std::string(path));
         }
         if (ue4 && renderMode != "ForwardOpaque")
         {
             throw std::runtime_error(
-                "UE4 Cloth requires ForwardOpaque: " + std::string(path));
+                std::string("UE4 ") + modelName + " requires ForwardOpaque: " +
+                std::string(path));
         }
+    }
+
+    void ValidateClothClosure(
+        std::string_view shadingModel,
+        std::string_view renderMode,
+        const nlohmann::json& macros,
+        const nlohmann::json& overrides,
+        std::string_view path)
+    {
+        ValidateUe4ForwardModelClosure(
+            shadingModel, renderMode, macros, overrides, path,
+            "Cloth", "VL_CLOTH_UE4", "VL_CLOTH_ASHIKHMIN");
+    }
+
+    void ValidateSubsurfaceClosure(
+        std::string_view shadingModel,
+        std::string_view renderMode,
+        const nlohmann::json& macros,
+        const nlohmann::json& overrides,
+        std::string_view path)
+    {
+        ValidateUe4ForwardModelClosure(
+            shadingModel, renderMode, macros, overrides, path,
+            "Subsurface", "VL_SUBSURFACE_UE4", nullptr);
     }
 
     void RequireObjectField(const nlohmann::json& json, std::string_view field, std::string_view context)
@@ -311,7 +342,8 @@ void MaterialAssetValidator::ValidateDefinition(
              materialJson["offlineModel"] != "AshikhminSlantedVelvet" &&
              materialJson["offlineModel"] != "TheOrderVelvet" &&
              materialJson["offlineModel"] != "TheOrderGgx" &&
-             materialJson["offlineModel"] != "Ue4Cloth"))
+             materialJson["offlineModel"] != "Ue4Cloth" &&
+             materialJson["offlineModel"] != "Ue4Subsurface"))
             throw std::runtime_error("Unknown offlineModel in material definition: " +
                                      std::string(materialPath));
     }
@@ -401,6 +433,10 @@ void MaterialAssetValidator::ValidateDefinition(
             type,
             materialPath);
     }
+    ValidateSubsurfaceClosure(
+        materialJson["shadingModel"].get<std::string>(),
+        renderStates.value("renderMode", std::string("Opaque")),
+        materialJson["macros"], nlohmann::json::object(), materialPath);
 
     for (const auto& [textureName, textureJson] : materialJson["textures"].items())
     {
@@ -656,6 +692,9 @@ void MaterialAssetValidator::ValidateInstanceOverrides(
     ValidateClothClosure(
         shadingModel, renderMode, materialJson["macros"], macroOverrides,
         materialInstancePath);
+    ValidateSubsurfaceClosure(
+        shadingModel, renderMode, materialJson["macros"], macroOverrides,
+        materialInstancePath);
 }
 
 void MaterialAssetValidator::ValidateRenderStateCombination(
@@ -714,10 +753,11 @@ void MaterialAssetValidator::ValidateRenderStateCombination(
             "Eye shadingModel requires an explicit Eye render path: " +
             std::string(materialInstancePath));
     }
-    if (!usesEyeShadingModel && shadingModel != "Cloth" && usesForwardOpaqueRenderMode)
+    if (!usesEyeShadingModel && shadingModel != "Cloth" &&
+        shadingModel != "Subsurface" && usesForwardOpaqueRenderMode)
     {
         throw std::runtime_error(
-            "Only Eye or Cloth shadingModel may use ForwardOpaque: " +
+            "Only Eye, Cloth or Subsurface shadingModel may use ForwardOpaque: " +
             std::string(materialInstancePath));
     }
     if (usesThinTranslucentShadingModel !=

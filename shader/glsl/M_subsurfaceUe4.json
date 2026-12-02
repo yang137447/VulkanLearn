@@ -1,0 +1,80 @@
+{
+  "name": "M_subsurfaceUe4",
+  "type": "material",
+  "shadingModel": "Subsurface",
+  "offlineModel": "Ue4Subsurface",
+  "shaderEvaluation": {
+    "vertex": "M_subsurfaceUe4.vertex.glsl",
+    "surface": "M_subsurfaceUe4.surface.glsl"
+  },
+  "features": { "modifiesMeshPosition": false },
+  "renderStates": { "renderMode": "ForwardOpaque", "cullMode": "Back" },
+  "macros": {
+    "VL_SUBSURFACE_UE4": 1,
+    "VL_SKINNED_MESH": 0,
+    "USE_ALBEDO_MAP": 0,
+    "USE_NORMAL_MAP": 0,
+    "USE_PBR_MAP": 0,
+    "USE_EMISSION_MAP": 0,
+    "USE_VERTEX_COLOR": 0
+  },
+  "parameters": {
+    "u_tintColor": {
+      "type": "color",
+      "default": [1, 1, 1, 1],
+      "description": "Linear Base Color; multiplies albedo and optional vertex color",
+      "channels": {
+        "x": { "name": "red", "description": "Base Color R", "range": { "min": 0, "max": 1 } },
+        "y": { "name": "green", "description": "Base Color G", "range": { "min": 0, "max": 1 } },
+        "z": { "name": "blue", "description": "Base Color B", "range": { "min": 0, "max": 1 } },
+        "w": { "name": "unused", "description": "ForwardOpaque ignores alpha", "range": { "min": 1, "max": 1 } }
+      }
+    },
+    "u_pbrFactors": {
+      "type": "vec4",
+      "default": [0.5, 0, 1, 0],
+      "description": "Roughness, Metallic and Ambient Occlusion fallback without a PBR map",
+      "channels": {
+        "x": { "name": "roughness", "description": "Default Lit perceptual roughness", "range": { "min": 0, "max": 1 } },
+        "y": { "name": "metallic", "description": "Default Lit metallic", "range": { "min": 0, "max": 1 } },
+        "z": { "name": "ambientOcclusion", "description": "Indirect light and Local Subsurface backscatter occlusion", "range": { "min": 0, "max": 1 } },
+        "w": { "name": "reserved", "description": "Unused", "range": { "min": 0, "max": 0 } }
+      }
+    },
+    "u_specular": {
+      "type": "float",
+      "default": 0.5,
+      "description": "Dielectric F0 = 0.08 * Specular",
+      "range": { "min": 0, "max": 1 }
+    },
+    "u_subsurfaceColor": {
+      "type": "color",
+      "default": [0.5, 0.12, 0.08, 1],
+      "description": "Linear UE Subsurface Color; multiplies the per-light Transmission term",
+      "channels": {
+        "x": { "name": "red", "description": "Subsurface Color R", "range": { "min": 0, "max": 1 } },
+        "y": { "name": "green", "description": "Subsurface Color G", "range": { "min": 0, "max": 1 } },
+        "z": { "name": "blue", "description": "Subsurface Color B", "range": { "min": 0, "max": 1 } },
+        "w": { "name": "unused", "description": "Only RGB is sampled", "range": { "min": 1, "max": 1 } }
+      }
+    },
+    "u_opacity": {
+      "type": "float",
+      "default": 1,
+      "description": "UE Subsurface Opacity; shapes InScatter and BackScatter, not ForwardOpaque blending",
+      "range": { "min": 0, "max": 1 }
+    },
+    "u_emissiveStrength": {
+      "type": "float",
+      "default": 1,
+      "description": "Scene-linear emission map multiplier",
+      "range": { "min": 0, "max": 100000 }
+    }
+  },
+  "textures": {
+    "albedoMap": { "type": "sampler2D", "default": null },
+    "normalMap": { "type": "sampler2D", "default": null },
+    "pbrParamMap": { "type": "sampler2D", "default": null },
+    "emissionMap": { "type": "sampler2D", "default": null }
+  }
+}

@@ -50,10 +50,18 @@ checks live under `tool/validation/offline/`; they are external validation
 scripts, not engine runtime-test flags. Supported inputs remain bounded to
 static meshes, explicit no-environment scenes,
 Lambert, ClothSheen, ClothFiber, the three Ashikhmin closures, TheOrderVelvet,
-TheOrderGgx and Ue4Cloth configurations, directional or one-sided square area lighting, and the
+TheOrderGgx, Ue4Cloth and Ue4Subsurface configurations, directional or one-sided square area lighting, and the
 documented texture/groom formats. Unsupported features fail preflight rather
 than silently falling back to DefaultLit. Large-texture synchronous preflight
 latency and cross-GPU/driver behavior are not yet characterized.
+
+`Ue4Subsurface` is a Forward-only surface reference for the UE 4.27 Legacy
+Subsurface closure. Its offline BRDF is Default Lit plus a per-light
+Transmission term; the directional-light estimator adds that term without
+`NoL`, matching the runtime shader. It has no profile, LUT, thickness,
+screen-space diffusion or area-light path. The MI accepts `u_roughness`,
+`u_baseColor`, `u_f0`, `u_subsurfaceColor`, `u_opacity` and
+`u_ambientOcclusion`.
 
 The paper-specific `AshikhminVelvet` closure is offline-only. It owns a
 per-effective-material numerical table for the paper's inverse-Gaussian

@@ -303,6 +303,9 @@ Vec3 evaluateBsdf(const AlbedoTable& albedo, Hit hit, Vec3 view, Vec3 light)
         return evaluateSatin(*instance.satin, hit, view, light);
     if (instance.model == SurfaceModel::AshikhminSlantedVelvet)
         return evaluateSlantedVelvet(*instance.slantedVelvet, hit, view, light);
+    if (instance.model == SurfaceModel::Ue4Subsurface)
+        return ue4SubsurfaceBrdf(hit.normal, view, light, hit.roughness,
+                                 sampledBase, instance.specularF0);
     const double eV = albedo.sample(dot(hit.normal, view), hit.roughness);
     const double eL = albedo.sample(dot(hit.normal, light), hit.roughness);
     const double removed = std::max(eV, eL);
@@ -315,6 +318,8 @@ Vec3 directLight(const Scene& scene, const AlbedoTable& albedo, Hit hit, Vec3 vi
                  int lightSamples, Random& rng)
 {
     const bool yarn = hit.instance->model == SurfaceModel::ClothFiber;
+    const bool subsurface =
+        hit.instance->model == SurfaceModel::Ue4Subsurface;
     const FabricMaterial* fabric = hit.instance->fabric;
     // 面灯的所有材质都使用同一 MIS 估计器；纱线为 K/pdf，
     // Lambert/Sheen 为 f*cos/pdf，不能按命中材质切换灯光测度。
@@ -323,7 +328,8 @@ Vec3 directLight(const Scene& scene, const AlbedoTable& albedo, Hit hit, Vec3 vi
     if (!scene.directionalLight) return {};
     const double noL = std::max(0.0, dot(hit.normal, scene.toLight));
     const double geometricSide = dot(hit.geometricNormal, scene.toLight);
-    if ((noL <= 0.0 && !yarn) || (geometricSide <= 0.0 && !yarn))
+    if ((noL <= 0.0 && !yarn && !subsurface) ||
+        (geometricSide <= 0.0 && !yarn && !subsurface))
         return {};
     Hit blocker;
     // Delta 方向光没有面积 PDF 或距离衰减，每个命中点仅需一次无限远遮挡检测。
@@ -332,6 +338,18 @@ Vec3 directLight(const Scene& scene, const AlbedoTable& albedo, Hit hit, Vec3 vi
     if (intersect(scene, {hit.position + offset, scene.toLight},
                   std::numeric_limits<double>::infinity(), blocker))
         return {};
+    if (subsurface)
+    {
+        const MeshInstance& instance = *hit.instance;
+        const Vec3 surface = ue4SubsurfaceBrdf(
+            hit.normal, view, scene.toLight, hit.roughness,
+            instance.baseColor, instance.specularF0) * noL;
+        const Vec3 transmission = ue4SubsurfaceTransmission(
+            hit.normal, view, scene.toLight, instance.subsurfaceColor,
+            instance.subsurfaceOpacity, instance.ambientOcclusion);
+        return (surface + transmission) * scene.directionalIrradiance *
+            scene.directionalColor;
+    }
     return (yarn
         ? microcylinderResponse(hit, view, scene.toLight, *fabric) *
               scene.directionalIrradiance

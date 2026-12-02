@@ -9,7 +9,8 @@ add_library(vl_offline_core STATIC
     models/ashikhminSatin.cpp
     models/ashikhminSlantedVelvet.cpp
     models/theOrderCloth.cpp
-    models/ue4Cloth.cpp)
+    models/ue4Cloth.cpp
+    models/ue4Subsurface.cpp)
 
 target_compile_features(vl_offline_core PUBLIC cxx_std_17)
 # 保留现有 core/renderer.h 等接口路径，且不依赖 tool/ 中的旧 CLI。

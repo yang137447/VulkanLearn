@@ -154,13 +154,19 @@ double slantedVelvetSpecular(const SlantedVelvetMaterial& material,
 Vec3 slantedVelvetBrdf(const SlantedVelvetMaterial& material, Vec3 v, Vec3 l);
 enum class SurfaceModel {
     ClothSheen, ClothFiber, Lambert, AshikhminVelvet, AshikhminSatin,
-    AshikhminSlantedVelvet, TheOrderVelvet, TheOrderGgx, Ue4Cloth
+    AshikhminSlantedVelvet, TheOrderVelvet, TheOrderGgx, Ue4Cloth,
+    Ue4Subsurface
 };
 double theOrderVelvetDistribution(double noH, double alpha);
 Vec3 theOrderClothBrdf(SurfaceModel model, Vec3 normal, Vec3 view, Vec3 light,
                        double alpha, Vec3 diffuse, Vec3 f0);
 Vec3 ue4ClothBrdf(Vec3 normal, Vec3 view, Vec3 light, double roughness,
                  Vec3 diffuse, Vec3 f0, Vec3 fuzzColor, double cloth);
+Vec3 ue4SubsurfaceBrdf(Vec3 normal, Vec3 view, Vec3 light, double roughness,
+                       Vec3 diffuse, Vec3 f0);
+Vec3 ue4SubsurfaceTransmission(Vec3 normal, Vec3 view, Vec3 light,
+                               Vec3 subsurfaceColor, double opacity,
+                               double ambientOcclusion);
 struct MeshInstance
 {
     const Mesh* mesh = nullptr;
@@ -173,6 +179,9 @@ struct MeshInstance
     Vec3 sheenColor{0.95, 0.75, 0.65};
     Vec3 specularF0{0.04, 0.04, 0.04};
     double clothWeight = 1.0;
+    Vec3 subsurfaceColor{0.5, 0.12, 0.08};
+    double subsurfaceOpacity = 1.0;
+    double ambientOcclusion = 1.0;
     double roughness = 0.4;
     const FabricMaterial* fabric = nullptr;
     const VelvetMaterial* velvet = nullptr;

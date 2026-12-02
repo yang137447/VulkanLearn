@@ -4,6 +4,7 @@
 #include "defines.glsl"
 #include "microfacetDistribution.glsl"
 #include "shadowFiltering.glsl"
+#include "ue4Subsurface.glsl"
 // 局部光阴影（八面体点光 / 透视聚光）。这里只引入纯函数；sampler 由各 pass
 // shader 按自己的 set 3 布局声明后作为参数传入。
 #include "localShadowSampling.glsl"
@@ -424,6 +425,8 @@ struct LightingLobes
     // 将直接光拆开，Thin Translucent 才能只对 diffuse/emissive 应用 RootOpacity。
     vec3 diffuse;
     vec3 specular;
+    // UE Legacy Subsurface 的逐灯 Transmission；不是半球反射项。
+    vec3 transmission;
 };
 
 LightingLobes CreateLightingLobes()
@@ -431,6 +434,7 @@ LightingLobes CreateLightingLobes()
     LightingLobes lobes;
     lobes.diffuse = vec3(0.0);
     lobes.specular = vec3(0.0);
+    lobes.transmission = vec3(0.0);
     return lobes;
 }
 
@@ -443,8 +447,26 @@ struct DirectLightOptions
     bool useUe4Cloth;
     vec3 fuzzColor;
     float cloth;
+    bool useUe4Subsurface;
+    vec3 subsurfaceColor;
+    float subsurfaceOpacity;
+    float ambientOcclusion;
     float directionalVisibility;
 };
+
+DirectLightOptions CreateDefaultDirectLightOptions()
+{
+    DirectLightOptions options;
+    options.useUe4Cloth = false;
+    options.fuzzColor = vec3(0.0);
+    options.cloth = 0.0;
+    options.useUe4Subsurface = false;
+    options.subsurfaceColor = vec3(0.0);
+    options.subsurfaceOpacity = 1.0;
+    options.ambientOcclusion = 1.0;
+    options.directionalVisibility = 1.0;
+    return options;
+}
 
 LightingLobes EvaluateDefaultPbrLightLobes(
     in vec3 normal_WS,
@@ -529,9 +551,23 @@ LightingLobes EvaluateSceneLightLobes(
             options.cloth);
     }
 #endif
-    return EvaluateDefaultPbrLightLobes(
+    LightingLobes lobes = EvaluateDefaultPbrLightLobes(
         normal, position, camera, baseColor, roughness, metallic,
         specular, lightDirection, radiance);
+#if VL_SUBSURFACE_UE4
+    if (options.useUe4Subsurface)
+    {
+        lobes.transmission = EvaluateUe4SubsurfaceTransmission(
+            normal,
+            camera - position,
+            lightDirection,
+            radiance,
+            options.subsurfaceColor,
+            options.subsurfaceOpacity,
+            options.ambientOcclusion);
+    }
+#endif
+    return lobes;
 }
 
 const float NEOX_SKIN_DUAL_LOBE_ROUGHNESS0 = 0.61601;
@@ -882,6 +918,7 @@ LightingLobes CalculateParticleLightLobes(
             options);
         lighting.diffuse += lobes.diffuse;
         lighting.specular += lobes.specular;
+        lighting.transmission += lobes.transmission;
     }
     return lighting;
 }
@@ -1147,6 +1184,7 @@ LightingLobes CalculateDirectLightingLobes(
                     options);
             lighting.diffuse += lightLobes.diffuse;
             lighting.specular += lightLobes.specular;
+            lighting.transmission += lightLobes.transmission;
         }
     }
     else
@@ -1169,6 +1207,7 @@ LightingLobes CalculateDirectLightingLobes(
                     options);
             lighting.diffuse += lightLobes.diffuse;
             lighting.specular += lightLobes.specular;
+            lighting.transmission += lightLobes.transmission;
         }
 
         offset = uboLight.pointLightOffset;
@@ -1189,6 +1228,7 @@ LightingLobes CalculateDirectLightingLobes(
                     options);
             lighting.diffuse += lightLobes.diffuse;
             lighting.specular += lightLobes.specular;
+            lighting.transmission += lightLobes.transmission;
         }
 
         offset = uboLight.spotLightOffset;
@@ -1209,6 +1249,7 @@ LightingLobes CalculateDirectLightingLobes(
                     options);
             lighting.diffuse += lightLobes.diffuse;
             lighting.specular += lightLobes.specular;
+            lighting.transmission += lightLobes.transmission;
         }
     }
     LightingLobes particleLobes = CalculateParticleLightLobes(
@@ -1223,22 +1264,30 @@ LightingLobes CalculateDirectLightingLobes(
         options);
     lighting.diffuse += particleLobes.diffuse;
     lighting.specular += particleLobes.specular;
+    lighting.transmission += particleLobes.transmission;
     return lighting;
 }
 
 LightingLobes CalculateDirectLightingLobes(
-    sampler2DArrayShadow localShadowMap,
-    vec3 normal,
-    vec3 position,
-    vec3 camera,
-    vec3 baseColor,
-    float roughness,
-    float metallic,
-    float specular)
+    in sampler2DArrayShadow localShadowMap,
+    in vec3 normal_WS,
+    in vec3 pixelPos_WS,
+    in vec3 cameraPos_WS,
+    in vec3 baseColor,
+    in float roughness,
+    in float metallic,
+    in float specular)
 {
     return CalculateDirectLightingLobes(
-        localShadowMap, normal, position, camera, baseColor, roughness,
-        metallic, specular, DirectLightOptions(false, vec3(0.0), 0.0, 1.0));
+        localShadowMap,
+        normal_WS,
+        pixelPos_WS,
+        cameraPos_WS,
+        baseColor,
+        roughness,
+        metallic,
+        specular,
+        CreateDefaultDirectLightOptions());
 }
 
 vec3 CalculateDirectLighting(
