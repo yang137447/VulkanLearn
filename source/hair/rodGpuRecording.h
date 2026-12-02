@@ -3,6 +3,7 @@
 #include <fstream>
 #include <iomanip>
 #include <cstdlib>
+#include <utility>
 #include <nlohmann/json.hpp>
 
 #include "hair/rod/rodTypes.h"
@@ -191,7 +192,7 @@ void HairSimulationPass::RecordRod(vk::CommandBuffer commandBuffer,
         std::ofstream output("artifacts/hair-landing-20261119/gpu-runtime-diagnostics.csv", std::ios::app);
         output << std::setprecision(10);
         const float* values = static_cast<const float*>(state.readback[frameSlot].mapped);
-        double accepted = state.receivedSeconds;
+        double accepted = state.clock.receivedSeconds;
         // 每帧重新求最大值：gpuStatus 现在是逐帧报告量，不再是永久粘滞的冻结开关。
         // `accepted` 仍是「所有 guide 都接受」的最小模拟时间，因此有 guide 停住时
         // 该列会停在它的时间上——这是有意的信息，调度不再依赖它。
@@ -266,10 +267,10 @@ void HairSimulationPass::RecordRod(vk::CommandBuffer commandBuffer,
         //   droppedSeconds（累计被 debt ceiling 丢弃的仿真秒数）。
         output << state.readbackFrame[frameSlot] << ',' << state.guides << ',' <<
             state.gpuStatus << ',' << maxBlockDefect << ',' << maxPredictorDefect << ',' <<
-            accepted << ',' << state.receivedSeconds << ',' << state.dispatchedSeconds << ',' <<
-            state.debtSeconds << ',' << failedGuides << ',' <<
+            accepted << ',' << state.clock.receivedSeconds << ',' << state.clock.dispatchedSeconds << ',' <<
+            state.clock.DebtSeconds() << ',' << failedGuides << ',' <<
             state.readbackSteps[frameSlot] << ',' << maxIterations << ',' <<
-            hardGuides << ',' << state.droppedSeconds << '\n';
+            hardGuides << ',' << state.clock.droppedSeconds << '\n';
         if (trace.active)
         {
             std::ofstream binary("artifacts/hair-landing-20261119/gpu-first-guide-" +
@@ -319,28 +320,21 @@ void HairSimulationPass::RecordRod(vk::CommandBuffer commandBuffer,
     {
         if (std::isfinite(delta) && delta > 0.0f)
         {
-            state.intervals.push_back({state.receivedSeconds, state.receivedSeconds + delta,
+            state.intervals.push_back({state.clock.receivedSeconds, state.clock.receivedSeconds + delta,
                 state.previousPose, pose});
-            state.receivedSeconds += delta;
-            state.debtSeconds += delta;
-            // debt ceiling：超出部分主动丢弃，而不是无限追赶。每帧最多只能退休
-            // RodGpuRetirementCeilingSeconds = 33.3 ms（默认 1/120 s × 4），而单帧
-            // 加入上限是 100 ms，没有上限时 debt 只能单调增长，唯一泄压阀是
-            // Reset（可见的头发跳变）。丢弃是有意的取舍：头发总量上会比角色慢一点，
-            // 但帧时间不再锯齿上涨。
-            if (state.debtSeconds > RodGpuMaxDebtSeconds)
+            const bool firstDrop = state.clock.droppedSeconds == 0.0;
+            const double dropped = state.clock.Receive(delta, RodGpuMaxDebtSeconds);
+            if (dropped > 0.0)
             {
-                const bool firstDrop = state.droppedSeconds == 0.0;
-                const double dropped = state.debtSeconds - RodGpuMaxDebtSeconds;
-                state.droppedSeconds += dropped;
-                state.debtSeconds = RodGpuMaxDebtSeconds;
+                state.TrimPoseHistory();
+                state.sdfHistoryValid = false;
                 // 丢弃必须可观测；逐帧打印会成为新的噪声源，所以首帧一次、
                 // 之后每 120 帧最多一行。完整逐帧计数在诊断 CSV 的 droppedSeconds 列。
                 if (firstDrop || (renderScene.frameIndex % 120u) == 0u)
                     std::cout << "[RodGPU] debt ceiling: droppedThisFrame=" <<
                         dropped * 1000.0 << " ms droppedTotal=" <<
-                        state.droppedSeconds * 1000.0 << " ms debt=" <<
-                        state.debtSeconds * 1000.0 << " ms frame=" <<
+                        state.clock.droppedSeconds * 1000.0 << " ms debt=" <<
+                        state.clock.DebtSeconds() * 1000.0 << " ms frame=" <<
                         renderScene.frameIndex << std::endl;
             }
         }
@@ -365,7 +359,8 @@ void HairSimulationPass::RecordRod(vk::CommandBuffer commandBuffer,
         RodGpuV3HardFrameSteps : RodGpuSubstepCap();
     uint32_t steps = newFrame && delta > 0.0f &&
         !(progressive && state.reset) ? std::min(substepBudget,
-        static_cast<uint32_t>(std::floor((state.debtSeconds + 1.0e-9) / RodGpuStepSeconds()))) : 0;
+        static_cast<uint32_t>(std::floor(
+            std::max(0.0, state.clock.DebtSeconds() + 1.0e-9) / RodGpuStepSeconds()))) : 0;
     // 成本测量的诊断开关：固定每帧 substep 数，绕开自适应上限与债务的耦合。
     // 自适应上限会在 guide 变多时把硬帧压到 1 substep、把省下的工作量记成 debt，
     // 于是「成本随 guide 数缩放」的读数会假性次线性——那是仿真在慢放，不是变快。
@@ -416,13 +411,14 @@ void HairSimulationPass::RecordRod(vk::CommandBuffer commandBuffer,
     params.counts = {state.guides, steps, state.paletteCapacity, RodGpuSweeps};
     params.flags = {state.reset ? 1u : 0u, object->HasTressfxFollowBinding() ? 1u : 0u,
         !skinning.strandBones.empty() && !pose.palette.empty() ? 1u : 0u, RodGpuSweeps << 1u};
-    params.timing = Eigen::Vector4f(static_cast<float>(state.receivedSeconds),
-        static_cast<float>(state.debtSeconds - steps * RodGpuStepSeconds()),
+    params.timing = Eigen::Vector4f(static_cast<float>(state.clock.receivedSeconds),
+        static_cast<float>(state.clock.DebtSeconds() - steps * RodGpuStepSeconds()),
         state.sdfHistoryValid ? 1.0f : 0.0f, 0.0f);
+    const double poseStartSeconds = state.clock.PoseSeconds();
+    RodGpuPose endPose;
     for (uint32_t sample = 0; sample <= steps; ++sample)
     {
-        const RodGpuPose sampled = state.Sample(
-            state.dispatchedSeconds + sample * RodGpuStepSeconds());
+        RodGpuPose sampled = state.Sample(poseStartSeconds + sample * RodGpuStepSeconds());
         params.roots[sample] = sampled.root;
         auto* palette = static_cast<Eigen::Matrix4f*>(state.samples[frameSlot].mapped);
         for (uint32_t joint = 0; joint < state.paletteCapacity; ++joint)
@@ -444,6 +440,8 @@ void HairSimulationPass::RecordRod(vk::CommandBuffer commandBuffer,
             transformed.radius *= 0.01f;
             params.capsules[sample][collider] = MakeGuideColliderGpu(transformed);
         }
+        if (sample == steps)
+            endPose = std::move(sampled);
     }
     if (trace.active)
     {
@@ -465,10 +463,11 @@ void HairSimulationPass::RecordRod(vk::CommandBuffer commandBuffer,
         metadata["stepSeconds"] = RodGpuStepSeconds();
         metadata["sweeps"] = RodGpuSweeps;
         metadata["substeps"] = steps;
-        metadata["receivedSeconds"] = state.receivedSeconds;
-        metadata["dispatchedSeconds"] = state.dispatchedSeconds;
+        metadata["receivedSeconds"] = state.clock.receivedSeconds;
+        metadata["dispatchedSeconds"] = state.clock.dispatchedSeconds;
+        metadata["poseStartSeconds"] = poseStartSeconds;
         metadata["acceptedSecondsLastFence"] = state.acceptedSeconds;
-        metadata["retainedDebtSeconds"] = state.debtSeconds;
+        metadata["retainedDebtSeconds"] = state.clock.DebtSeconds();
         metadata["gravity"] = {params.gravityStep.x(), params.gravityStep.y(), params.gravityStep.z()};
         metadata["supportEnabled"] = true;
         metadata["windVelocitySI"] = {params.windDrag.x(), params.windDrag.y(), params.windDrag.z()};
@@ -509,8 +508,7 @@ void HairSimulationPass::RecordRod(vk::CommandBuffer commandBuffer,
         }
         for (uint32_t sample = 0; sample <= steps; ++sample)
         {
-            const RodGpuPose sampled = state.Sample(
-                state.dispatchedSeconds + sample * RodGpuStepSeconds());
+            const RodGpuPose sampled = state.Sample(poseStartSeconds + sample * RodGpuStepSeconds());
             nlohmann::json matrix = nlohmann::json::array();
             for (uint32_t entry = 0; entry < 16; ++entry)
                 matrix.push_back(sampled.root.data()[entry]);
@@ -529,20 +527,25 @@ void HairSimulationPass::RecordRod(vk::CommandBuffer commandBuffer,
             std::to_string(renderScene.frameIndex) + ".json");
         output << metadata.dump(2);
     }
-    const std::vector<Eigen::Matrix4f>* palette = tressfx.frameContext.jointMatrices.empty()
-        ? nullptr : &tressfx.frameContext.jointMatrices;
+    const Eigen::Matrix4f endSkinning = params.worldToHair * endPose.root;
     object->WriteTressfxSkinningPalette(tressfx.frameContext.jointMatrices, frameSlot);
     GuideSimulationParams oldParams = MakeGuideSkinningParams(
-        object->GetTressfxGuideCount(), 32, tressfx.frameContext.skinningMatrix, params.flags[2] != 0u);
+        object->GetTressfxGuideCount(), 32, endSkinning, params.flags[2] != 0u);
     oldParams.colliderCount = static_cast<uint32_t>(object->GetTressfxSimulationConfig().capsules.size());
     oldParams.controls.x() = static_cast<float>(RodGpuStepSeconds());
     object->WriteTressfxSimulationParams(oldParams, frameSlot);
     uint32_t dispatchCount = 0;
-    const bool sdfValid = object->HasTressfxSdfCollision() &&
-        object->WriteTressfxSdfParams(tressfx.frameContext.skinningMatrix, palette, frameSlot);
+    bool sdfValid = false;
+    if (object->HasTressfxSdfCollision())
+    {
+        for (auto& joint : endPose.palette)
+            joint = params.worldToHair * joint;
+        sdfValid = object->WriteTressfxSdfParams(endSkinning,
+            endPose.palette.empty() ? nullptr : &endPose.palette, frameSlot);
+    }
     if (sdfValid)
     {
-        object->WriteTressfxSdfProxyPalette(tressfx.frameContext.jointMatrices, frameSlot);
+        object->WriteTressfxSdfProxyPalette(endPose.palette, frameSlot);
         params.flags[3] |= 1u;
         RecordPass(commandBuffer, GuideSimulationPass::SdfClear,
             tressfx.sets[PassIndex(GuideSimulationPass::SdfClear)][frameSlot],
@@ -563,7 +566,11 @@ void HairSimulationPass::RecordRod(vk::CommandBuffer commandBuffer,
     commandBuffer.bindDescriptorSets(vk::PipelineBindPoint::eCompute,
         solver->GetPipelineLayout(), 0, progressive && sdfSolve ?
             state.solveSdfSets[frameSlot] : state.solveSets[frameSlot], nullptr);
+    const bool rodTimed = gpuStageTimer != nullptr &&
+        gpuStageTimer->BeginPass(commandBuffer, "hair.rodSolve");
     solver->Dispatch(commandBuffer, state.guides, 1, 1);
+    if (rodTimed)
+        gpuStageTimer->EndPass(commandBuffer, rodTimed);
     anyDispatch = true;
     if (object->HasTressfxFollowBinding())
     {
@@ -618,10 +625,8 @@ void HairSimulationPass::RecordRod(vk::CommandBuffer commandBuffer,
     state.readbackFrame[frameSlot] = renderScene.frameIndex;
     state.readbackGeneration[frameSlot] = state.simulationGeneration;
     state.readbackSteps[frameSlot] = steps;
-    state.dispatchedSeconds += steps * RodGpuStepSeconds();
-    state.debtSeconds -= steps * RodGpuStepSeconds();
-    while (!state.intervals.empty() && state.intervals.front().end <= state.dispatchedSeconds + 1.0e-9)
-        state.intervals.pop_front();
+    state.clock.dispatchedSeconds += steps * RodGpuStepSeconds();
+    state.TrimPoseHistory();
     state.reset = false;
     state.initialized = true;
     tressfx.history.Commit(hasPose, hasPose ? source->skinPose->playbackIdentity : 0,

@@ -14,6 +14,7 @@
 
 #include <Eigen/Geometry>
 
+#include "hair/rodGpuPoseClock.h"
 #include "hair/tressfxSimulationParams.h"
 #include "render/backend/rendererBackendVulkan.h"
 
@@ -252,12 +253,7 @@ struct RodGpuObject
     uint64_t lastFrame = UINT64_MAX;
     uint64_t simulationGeneration = 0;
     uint32_t lastResetReason = 0;
-    double receivedSeconds = 0.0;
-    double dispatchedSeconds = 0.0;
-    double debtSeconds = 0.0;
-    // 累计被 debt ceiling 主动丢弃的仿真秒数。它只增不减（ClearTimeline 归零），
-    // 用来区分「头发比角色慢」是本帧负载造成的，还是丢弃策略造成的。
-    double droppedSeconds = 0.0;
+    RodGpuPoseClock clock;
     double acceptedSeconds = 0.0;
     uint32_t gpuStatus = 0;
     // 上一批读回里单 guide 的最大牛顿轮数（UINT32_MAX = 还没有读回，按“硬帧”处理，
@@ -292,10 +288,7 @@ struct RodGpuObject
         previousPose = pose;
         referencePose = pose;
         poseInitialized = true;
-        receivedSeconds = 0.0;
-        dispatchedSeconds = 0.0;
-        debtSeconds = 0.0;
-        droppedSeconds = 0.0;
+        clock = {};
         acceptedSeconds = 0.0;
         gpuStatus = 0;
         ++simulationGeneration;
@@ -330,6 +323,12 @@ struct RodGpuObject
             pose.palette[joint] = RodGpuInterpolateRigid(
                 interval->first.palette[joint], interval->last.palette[joint], fraction);
         return pose;
+    }
+
+    void TrimPoseHistory()
+    {
+        while (!intervals.empty() && intervals.front().end <= clock.PoseSeconds() + 1.0e-9)
+            intervals.pop_front();
     }
 };
 }

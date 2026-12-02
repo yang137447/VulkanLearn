@@ -1,7 +1,11 @@
 #include "render/backend/gpuPassTimer.h"
 
+#include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstdlib>
+#include <filesystem>
+#include <fstream>
 #include <iostream>
 #include <sstream>
 
@@ -23,6 +27,23 @@ void ReportGpuTiming(LogSeverity severity, const std::string& message)
     ProcessLog().Append(severity, kGpuStatsLogSource, message);
     std::ostream& output = severity == LogSeverity::Error ? std::cerr : std::cout;
     output << "[Diagnostics][" << LogSeverityName(severity) << "] " << message << std::endl;
+}
+
+std::ofstream& HairFrameTimingCsv()
+{
+    static std::ofstream csv = [] {
+        std::ofstream stream;
+        if (const char* path = std::getenv("VL_HAIR_FRAME_TIMINGS_CSV"); path && *path)
+        {
+            stream.open(std::filesystem::u8path(path));
+            if (stream)
+                stream << "kind,ms\n";
+            else
+                ReportGpuTiming(LogSeverity::Warning, "Could not open hair frame timing CSV");
+        }
+        return stream;
+    }();
+    return csv;
 }
 
 } // namespace
@@ -117,13 +138,19 @@ GpuPassStatsSnapshot GpuPassTimer::Snapshot() const
 
 void GpuPassTimer::SetCpuFrameTiming(double cpuFrameSeconds)
 {
+    if (auto& csv = HairFrameTimingCsv(); csv.is_open() &&
+        std::isfinite(cpuFrameSeconds) && cpuFrameSeconds > 0.0)
+        csv << "renderInterval," << cpuFrameSeconds * 1000.0 << '\n';
+
     // CPU 数字每帧都发布，不依赖 GPU 采集；面板在 timestamp 不可用时
     // 仍应显示真实 FPS/CPU 帧时长，而不是一行占位符。
     std::lock_guard<std::mutex> lock(snapshotMutex);
     if (std::isfinite(cpuFrameSeconds) && cpuFrameSeconds > 0.0)
     {
-        snapshot.cpuFrameMs = cpuFrameSeconds * 1000.0;
-        snapshot.fps = 1.0 / cpuFrameSeconds;
+        const float clampedFrameSeconds =
+            static_cast<float>(std::clamp(cpuFrameSeconds, 1.0 / 240.0, 0.1));
+        snapshot.cpuFrameMs = static_cast<double>(clampedFrameSeconds) * 1000.0;
+        snapshot.fps = 1.0 / clampedFrameSeconds;
     }
     else
     {
@@ -354,6 +381,15 @@ void GpuPassTimer::CollectSlotResults(uint32_t frameSlot)
             timestamps[0],
             timestamps[1],
             timestampPeriodNanoseconds);
+    }
+
+    if (auto& csv = HairFrameTimingCsv(); csv.is_open())
+    {
+        for (uint32_t index = 0; index < slot.pendingCount; ++index)
+        {
+            if (slot.pendingNames[index] == "hairSimulation" && frameDurations[index])
+                csv << "hairSimulation," << *frameDurations[index] << '\n';
+        }
     }
 
     timingRing.Configure(slot.pendingNames);

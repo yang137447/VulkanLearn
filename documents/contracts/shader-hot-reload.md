@@ -28,9 +28,14 @@ shadercache stats
 
 - `ShaderFileMonitor` 轮询 `shader/glsl` source-of-truth：
   `.vert/.frag/.comp/.glsl` 与 `M_*.json`。
+- 运行时 `ShaderFileScanWorker` 在单独后台线程拥有监视器，完成目录遍历、哈希和
+  debounce。GT 每帧只取出合并去重后的变更和监视器状态，不等待扫描结束；文件
+  I/O 不持有结果交接锁。该线程不访问 Vulkan 或 live 管线。
+- 性能诊断时可在进程启动前设 `VL_SHADER_FILE_SCAN_OFF=1`，仅停用周期扫描并打印一行
+  诊断日志；不改变启动编译、手动 reload 或候选提交前的摘要检查。未设置时正常监听。
 - 忽略 `**/generate/`、`shader/spv/`、临时/编辑器交换文件。
 - 根路径初始化时规范化；不跟随目录符号链接的扫描中，普通文件使用词法相对路径，
-  文件符号链接仍解析物理目标。逐帧轮询不为每个普通文件重复规范化根路径。
+  文件符号链接仍解析物理目标。周期扫描不为每个普通文件重复规范化根路径。
 - mtime/size 只做快速候选；BLAKE3-256 是最终变更判定。未变文件的重哈希分摊到
   4 次扫描，每项最多 4 轮复核一次；元数据改变、未稳定或未成功读取的候选立即
   哈希。分摊不改变同时间戳/同大小编辑的检测窗口，也不跳过提交前摘要校验。
@@ -83,7 +88,7 @@ V1 策略：
 
 ## 异步编译（FileMonitor + Compile Worker）
 
-- `ShaderReloadRuntime` 拥有 `ShaderFileMonitor`、`ShaderCompileWorker`、
+- `ShaderReloadRuntime` 拥有后台 `ShaderFileScanWorker`、`ShaderCompileWorker`、
   pending source union、source epoch、generation 和自动/手动提交诊断状态。
   `EngineLoop` 只提供稳定 safe point、active World generation、resolved scene
   refresh 和 M_ World transaction host 操作。
@@ -101,7 +106,9 @@ V1 策略：
   draw generation。
 - build request 携带 frozen `sourceSnapshot`；`TrackingIncluder` 优先读取快照字节，
   因而编译在途时 include 的修改、删除或短暂不可读不会混入该 candidate。
-- shutdown 先停止并 join worker，再进入 Vulkan teardown；worker 无 Vulkan 回调。
+- shutdown 停止并 join 编译与扫描线程，再进入 Vulkan teardown；线程无 Vulkan 回调。
+  测试专用的扫描暂停、间隔和基线刷新通过同一后台线程串行执行并等待确认，
+  正常渲染帧不走这些控制入口。
 
 ## Compute Reload Participants
 

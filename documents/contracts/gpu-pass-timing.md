@@ -32,6 +32,8 @@
 2. 若 `HairSimulationPass::HasWork()` 为真，在 `RecordHairSimulation()` 前后各写一个
    timestamp，合成一项 `hairSimulation`。该阶段内部的所有 compute dispatch 都归入这一项。
    没有 hair dispatch 的帧不写 timestamp、不占 query 槽位。
+   显式启用 `VL_ROD_GPU_STAGE_TIMING` 时改用诊断分段；`hair.rodSolve` 包住 Rod 求解
+   dispatch，不包含 SDF 构建、follow 或读回。
 3. 若预蒙皮开启且 `SkinDeformPass::HasWork()` 为真，在
    `RecordSkinDeform()` 前后各写一个 timestamp，合成一项 `skinnedDeform`。它覆盖本帧
    palette 上传之后的全部预蒙皮 dispatch；没有蒙皮对象或 flag 关闭时不写 timestamp。
@@ -252,6 +254,12 @@ Performance 页的 CPU 表只消费这份快照：标题与表头把 CPU 阶段�
 但不存在数值规则差异。
 
 ## 表格与滚动平均
+
+如需筛查头发逐帧 P95，设置 `VL_HAIR_FRAME_TIMINGS_CSV` 为新文件路径（父目录须已存在），
+并用 `--perf-jsonl` 或 `--gpu-stats` 启用 GPU 采集。CSV 的 `renderInterval` 是未钳制的
+RT 帧间隔，不是呈现到屏幕的间隔，首条是初始化用的 60 Hz 样本；`hairSimulation` 是成功读到
+时间戳的单帧整链样本。分别按 `kind` 排除预热并计算分位数，不能按 CSV 行号配对两种样本；
+GPU 读回滞后且可能缺样本。采集整链时不要启用 `VL_ROD_GPU_STAGE_TIMING`。
 
 纯逻辑在 `source/render/backend/gpuPassTimings.h`，CPU 环形平均在
 `source/core/cpuFrameProfiler.h`，两者使用同一套窗口规则：

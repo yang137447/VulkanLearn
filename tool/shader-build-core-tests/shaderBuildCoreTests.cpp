@@ -360,6 +360,52 @@ protected:
     std::filesystem::path root;
 };
 
+bool AwaitShaderScanCount(const VL::ShaderFileScanWorker& worker, size_t minimum)
+{
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(3);
+    while (worker.GetScanCount() < minimum && std::chrono::steady_clock::now() < deadline)
+        std::this_thread::sleep_for(std::chrono::milliseconds(2));
+    return worker.GetScanCount() >= minimum;
+}
+
+TEST_F(ShaderFileMonitorPaths, BackgroundScanCoalescesChangesWithoutGameThreadPolling)
+{
+    const auto first = root / "glsl" / "first.glsl";
+    const auto second = root / "glsl" / "nested" / "second.glsl";
+    VL::WriteTextFileAtomically(first, "first baseline");
+    VL::WriteTextFileAtomically(second, "second baseline");
+    VL::ShaderFileScanWorker worker;
+    worker.Initialize(root, std::chrono::milliseconds(2));
+    ASSERT_TRUE(AwaitShaderScanCount(worker, 1));
+    VL::WriteTextFileAtomically(first, "first replacement");
+    VL::WriteTextFileAtomically(second, "another replacement");
+    ASSERT_TRUE(AwaitShaderScanCount(worker, worker.GetScanCount() + 4));
+    const auto batch = worker.TakeChanges();
+    ASSERT_TRUE(batch);
+    const std::vector<std::string> expected{"first.glsl", "nested/second.glsl"};
+    EXPECT_EQ(batch->observedSources, expected);
+    EXPECT_EQ(batch->changedSources, expected);
+    EXPECT_FALSE(worker.HasUnstableSourceChanges());
+    EXPECT_FALSE(worker.TakeChanges());
+}
+
+TEST_F(ShaderFileMonitorPaths, BackgroundScanPauseAndRefreshUseTheSameMonitorState)
+{
+    const auto file = root / "glsl" / "test.glsl";
+    VL::WriteTextFileAtomically(file, "first baseline");
+    VL::ShaderFileScanWorker worker;
+    worker.Initialize(root, std::chrono::milliseconds(2));
+    ASSERT_TRUE(AwaitShaderScanCount(worker, 1));
+    worker.SetTestScanSuspended(true);
+    const auto pausedAt = worker.GetScanCount();
+    VL::WriteTextFileAtomically(file, "intentional replacement while suspended");
+    worker.RefreshBaselineForSources({"test.glsl"});
+    EXPECT_EQ(worker.GetScanCount(), pausedAt);
+    worker.SetTestScanSuspended(false);
+    ASSERT_TRUE(AwaitShaderScanCount(worker, pausedAt + 4));
+    EXPECT_FALSE(worker.TakeChanges());
+}
+
 TEST_F(ShaderFileMonitorPaths, CanonicalRootKeepsNestedRegularFileIdentity)
 {
     const auto file = root / "glsl" / "nested" / "shared.glsl";

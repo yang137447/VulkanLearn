@@ -123,10 +123,11 @@ void HairSimulationPass::RecordSnapshot(vk::CommandBuffer commandBuffer,
         metadata["numericEncodingVersion"] = rod->second->numericEncodingVersion;
         metadata["compensatedLowBytes"] = lowBytes;
         metadata["simulationGeneration"] = rod->second->simulationGeneration;
-        metadata["receivedSeconds"] = rod->second->receivedSeconds;
-        metadata["dispatchedSeconds"] = rod->second->dispatchedSeconds;
+        metadata["receivedSeconds"] = rod->second->clock.receivedSeconds;
+        metadata["dispatchedSeconds"] = rod->second->clock.dispatchedSeconds;
+        metadata["poseSeconds"] = rod->second->clock.PoseSeconds();
         metadata["acceptedSecondsLastFence"] = rod->second->acceptedSeconds;
-        metadata["retainedDebtSeconds"] = rod->second->debtSeconds;
+        metadata["retainedDebtSeconds"] = rod->second->clock.DebtSeconds();
         metadata["gpuStatusLastFence"] = rod->second->gpuStatus;
         metadata["statusIsCurrentFrame"] = false;
     }

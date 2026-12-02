@@ -489,13 +489,7 @@ void HairSimulationPass::Record(vk::CommandBuffer commandBuffer,
         const TressfxSimulationConfig& config = object.GetTressfxSimulationConfig();
         if (IsRodSimulationSolver(config.solver))
         {
-            // 仅诊断：rod 求解单独一个分段。
             const double cpuMarkRod = cpuStageTiming ? GuideSimulationCpuSeconds() : 0.0;
-            const bool rodTimed = gpuStageTimer != nullptr &&
-                gpuStageTimer->IsFrameActive() &&
-                gpuStageTimer->BeginPass(commandBuffer, "hair.rodSolve");
-            if (rodTimed)
-                gpuStageTimer->EndPass(commandBuffer, rodTimed);
             RecordRod(commandBuffer, dispatch.object, renderScene,
                 dispatch.drawPacketIndex, frameSlot, anyDispatch);
             if (cpuStageTiming)

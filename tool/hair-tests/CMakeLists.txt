@@ -25,6 +25,8 @@ add_executable(hair_asset_tests
     rodSectionInertiaTests.cpp
     rodWorkCertificateTests.cpp
     rodRootMotionTests.cpp
+    hsuSagFreeLocalForceTests.cpp
+    hsuSagFreeTorqueTests.cpp
     rodImplicitAirTests.cpp
     rodAxialLimitTests.cpp
     rodSmoothSdfTests.cpp

@@ -224,9 +224,7 @@ void RenderFrameRecorder::UpdateExposureFrameTiming(
     // 眼适应不应因断点、窗口拖拽或首帧长暂停瞬间跳到目标值。
     exposureDeltaSeconds = static_cast<float>(
         std::clamp(elapsed, 1.0 / 240.0, 0.1));
-    // Performance 通道复用这一个 frame delta，不另建帧率时钟；
-    // 因此它和自动曝光看到的 CPU 帧间隔完全一致（含同样的 1/240..0.1 s 收敛区间）。
-    gpuPassTimer.SetCpuFrameTiming(exposureDeltaSeconds);
+    gpuPassTimer.SetCpuFrameTiming(elapsed);
 }
 
 void RenderFrameRecorder::UpdateShadowGlobalUBO(

@@ -8,6 +8,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <map>
+#include <memory>
 #include <optional>
 #include <string>
 #include <vector>
@@ -98,6 +99,28 @@ private:
     bool testScanSuspended = false;
     bool initialized = false;
     bool baselineSeeded = false;
+};
+
+class ShaderFileScanWorker
+{
+public:
+    ShaderFileScanWorker();
+    ~ShaderFileScanWorker();
+    ShaderFileScanWorker(const ShaderFileScanWorker&) = delete;
+    ShaderFileScanWorker& operator=(const ShaderFileScanWorker&) = delete;
+
+    void Initialize(const std::filesystem::path& shaderRoot,
+        std::chrono::milliseconds interval = std::chrono::milliseconds(250));
+    std::optional<ShaderFileMonitor::ChangeBatch> TakeChanges();
+    bool HasUnstableSourceChanges() const;
+    size_t GetScanCount() const;
+    void SetTestPollInterval(std::chrono::milliseconds interval);
+    void SetTestScanSuspended(bool suspended);
+    void RefreshBaselineForSources(const std::vector<std::string>& normalizedSources);
+
+private:
+    struct Impl;
+    std::unique_ptr<Impl> impl;
 };
 
 } // namespace VL

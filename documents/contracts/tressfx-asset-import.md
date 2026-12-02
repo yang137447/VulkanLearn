@@ -1050,12 +1050,13 @@ static_assert(4 / 120 == 1/30)              -> 默认值必须凑满 33.3 ms 退
   与硬帧判据的前提不成立。旧的 `1/240 s × 8` 与当前 `1/120 s × 4` 等价于同一上限。
 - 时间债 `debtSeconds` 每帧加 `min(frameDelta, 0.1)`、减 `steps × 步长`，并有 **0.5 s 上限**：
   超出部分主动丢弃并累加到 `droppedSeconds`（首帧一次、之后每 120 帧最多一行日志）。
-  没有上限时债务在帧慢于 30 fps 时只能单调增长，唯一泄压阀是 pose 历史 `Reset`（可见跳变）。
+  姿态游标是 `dispatched + droppedSeconds`；丢弃会跳过相应姿态区间、裁剪旧姿态并使上一帧 SDF
+  历史失效，但不把跳过的时间算作已模拟。根与绑定胶囊仍按子步取样；SDF 每帧只建一次，
+  取本批最后一个姿态样本（零子步时取当前姿态游标），不是逐子步重建。
 - 硬帧判据（决定本帧派发 1 还是上限个子步）有两种：
-  - **默认 legacy**：上一批读回里**单 guide 最大**牛顿轮数 > `RodGpuV3HardFrameIterations`(12)；
-  - `VL_ROD_GATE_MODE=new`：上一批读回里轮数超阈值的 **guide 计数** > 1%（至少 1 个）。
-    实测该判据在 bind pose 下让帧费用翻倍（更多子步 × 仍卡在 64 轮的少数 guide），
-    因此**不是默认**。
+  - **默认**：上一批读回里牛顿轮数超过 12 的 guide 数，大于总 guide 数的 1%（向上取整，
+    阈值至少为 1）。
+  - `VL_ROD_GATE_MODE=legacy`：上一批读回里单 guide 最大牛顿轮数超过 12。
 - 诊断覆盖开关（正常运行时都不设，行为不变）：`VL_ROD_STEP_HZ`、`VL_ROD_SUBSTEP_CAP`、
   `VL_ROD_FIXED_SUBSTEPS`（**被夹到策略上限**，做旧的 8 子步 A/B 必须同时给
   `VL_ROD_SUBSTEP_CAP=8`）、`VL_ROD_GATE_MODE`、`VL_ROD_ITERATION_CAP`、

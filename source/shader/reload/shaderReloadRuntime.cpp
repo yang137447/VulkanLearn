@@ -37,7 +37,7 @@ void ShaderReloadRuntime::Initialize(
     this->shaderReloadCoordinator = &shaderReloadCoordinator;
     this->shaderRoot = shaderRoot;
 
-    shaderFileMonitor = std::make_unique<ShaderFileMonitor>();
+    shaderFileMonitor = std::make_unique<ShaderFileScanWorker>();
     shaderFileMonitor->Initialize(shaderRoot);
     shaderCompileWorker = std::make_unique<ShaderCompileWorker>();
     shaderCompileWorker->Start(shaderCompiler);
@@ -315,7 +315,7 @@ void ShaderReloadRuntime::ProcessAutomaticReloads(
     }
 
     const std::optional<ShaderFileMonitor::ChangeBatch> changeBatch =
-        shaderFileMonitor->Poll();
+        shaderFileMonitor->TakeChanges();
     if (changeBatch)
     {
         if (!changeBatch->observedSources.empty())

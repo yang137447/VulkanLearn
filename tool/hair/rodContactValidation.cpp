@@ -5,8 +5,12 @@
 #include "hair/rod/rodSmoothSdf.h"
 #include "hair/sdfBuilder.h"
 #include "hair/tfxLoader.h"
+#include "hsuSagFreeLocalForce.h"
+#include "hsuSagFreeTorque.h"
 
 #include <nlohmann/json.hpp>
+
+#include <Eigen/LU>
 
 #include <algorithm>
 #include <array>
@@ -507,6 +511,576 @@ Json StateJson(const State& state)
     return value;
 }
 
+RestState InverseRest(const RestState& authored, const State& target,
+    const std::vector<Vec3>& loads)
+{
+    RestState rest = authored;
+    std::vector<Vec3> shearTorques(rest.lengths.size(), Vec3::Zero());
+    Vec3 force = Vec3::Zero();
+    for (size_t index = rest.lengths.size(); index > 0; --index)
+    {
+        const size_t segment = index - 1;
+        if (rest.inverseMasses[index] == 0.0)
+            force.setZero();
+        else
+            force += loads[index];
+        const auto shear = EvaluateShearBlock(authored, target, segment);
+        const Vec3 localForce = target.orientations[segment].conjugate() * force;
+        rest.restStrains[segment] += shear.constraint -
+            localForce.cwiseQuotient(rest.stretchShear[segment]);
+        shearTorques[segment] = -shear.orientationJacobian.transpose() *
+            (rest.lengths[segment] * localForce);
+    }
+    Vec3 moment = Vec3::Zero();
+    for (size_t segment = rest.lengths.size() - 1; segment > 0; --segment)
+    {
+        Vec3 torque = shearTorques[segment];
+        if (segment < rest.restJointAngles.size())
+            torque -= EvaluateBendBlock(authored, target, segment)
+                .firstOrientationJacobian.transpose() * moment;
+        const size_t joint = segment - 1;
+        const auto bend = EvaluateBendBlock(authored, target, joint);
+        moment = bend.secondOrientationJacobian.transpose().fullPivLu().solve(torque);
+        rest.restJointAngles[joint] += bend.constraint - bend.compliance * moment;
+    }
+    return rest;
+}
+
+double MaximumRestAngle(const RestState& rest)
+{
+    double maximum = 0.0;
+    for (const auto& angle : rest.restJointAngles)
+        maximum = std::max(maximum, angle.norm());
+    return maximum;
+}
+
+double MaximumFrameChange(const State& before, const State& after)
+{
+    double maximum = 0.0;
+    for (size_t segment = 0; segment < before.orientations.size(); ++segment)
+        maximum = std::max(maximum,
+            Log(before.orientations[segment].conjugate() * after.orientations[segment]).norm());
+    return maximum;
+}
+
+State FitTargetFrames(const RestState& authored, const State& target,
+    const std::vector<Vec3>& loads)
+{
+    constexpr double maximumChange = Pi / 12.0;
+    constexpr double targetAngle = RotationLimit - .03;
+    State candidate = target;
+    std::vector<Vec3> offsets(target.orientations.size(), Vec3::Zero());
+    const auto cost = [&] {
+        const auto inverse = InverseRest(authored, candidate, loads);
+        double result = 0.0;
+        for (const auto& angle : inverse.restJointAngles)
+        {
+            const double excess = std::max(0.0, angle.norm() - targetAngle);
+            result += excess * excess;
+        }
+        for (const auto& offset : offsets)
+            result += 1e-5 * offset.squaredNorm();
+        return result;
+    };
+    double best = cost();
+    for (const double radius : {.08, .04, .02, .01, .005})
+        for (unsigned sweep = 0; sweep < 12; ++sweep)
+        {
+            bool improved = false;
+            for (size_t segment = 1; segment < offsets.size(); ++segment)
+                for (int axis = 0; axis < 3; ++axis)
+                    for (const double direction : {-1.0, 1.0})
+                    {
+                        const Vec3 prior = offsets[segment];
+                        Vec3 next = prior + direction * radius * Vec3::Unit(axis);
+                        if (next.norm() > maximumChange)
+                            next *= maximumChange / next.norm();
+                        offsets[segment] = next;
+                        candidate.orientations[segment] =
+                            ApplyBodyIncrement(target.orientations[segment], next);
+                        const double trial = cost();
+                        if (trial + 1e-15 < best)
+                        {
+                            improved = true;
+                            best = trial;
+                        }
+                        else
+                        {
+                            offsets[segment] = prior;
+                            candidate.orientations[segment] =
+                                ApplyBodyIncrement(target.orientations[segment], prior);
+                        }
+                    }
+            if (!improved)
+                break;
+        }
+    return candidate;
+}
+
+Json RunFrameFixtures()
+{
+    constexpr double clearance = .0005;
+    const ContactConstraint plane{"upward-plane", [](const Vec3& point) {
+        ContactGeometry geometry;
+        geometry.valid = true;
+        geometry.distance = point.y();
+        geometry.gradient = Vec3::UnitY();
+        return geometry;
+    }};
+    Json results = Json::array();
+    for (const double scale : {.5, 1.0, 2.0})
+    {
+        std::vector<Vec3> positions;
+        for (unsigned point = 0; point < 8; ++point)
+        {
+            const double fraction = static_cast<double>(point) / 7.0;
+            positions.emplace_back(scale * .12 * fraction,
+                clearance + scale * .055 * (1.0 - fraction * fraction),
+                scale * .015 * std::sin(Pi * fraction));
+        }
+        std::vector<double> markers(positions.size(), 1.0);
+        markers[0] = markers[1] = 0.0;
+        const RestState authored = BuildSectionInertiaRestState(positions, {}, {}, markers);
+        const State target = MakeAuthoredState(authored);
+        const auto profile = BuildProgressiveSupport(authored);
+        StepInput input;
+        input.root.position = authored.positions.front();
+        input.root.orientation = authored.orientations.front();
+        input.contactMargin = clearance;
+        input.supportEnabled = false;
+        std::vector<Vec3> loads;
+        for (const double mass : authored.masses)
+            loads.push_back(mass * input.gravity);
+        const double reaction = -loads.back().y();
+        loads.back() += reaction * Vec3::UnitY();
+        Json arms = Json::array();
+        for (const bool fitted : {false, true})
+        {
+            State state = fitted ? FitTargetFrames(authored, target, loads) : target;
+            const auto rest = InverseRest(authored, state, loads);
+            auto residual = EvaluateImplicitResidual(rest, state, state, input);
+            residual.back().head<3>() -= reaction * Vec3::UnitY();
+            double force = 0.0;
+            double torque = 0.0;
+            for (size_t point = 2; point < state.positions.size(); ++point)
+                force = std::max(force, residual[point].head<3>().norm());
+            for (size_t segment = 1; segment < state.orientations.size(); ++segment)
+                torque = std::max(torque, residual[segment].tail<3>().norm());
+            Json arm{{"fitted", fitted}, {"centerline_delta_m", Deviation(authored, state)},
+                {"frame_change_rad", MaximumFrameChange(target, state)},
+                {"max_rest_angle_rad", MaximumRestAngle(rest)},
+                {"initial_force_residual_n", force}, {"initial_torque_residual_nm", torque}};
+            const auto staticStep = StepImplicitMomentumContact(rest, state, input, profile, {plane});
+            double measuredReaction = 0.0;
+            for (const auto& contact : staticStep.contacts)
+                if (contact.active)
+                    measuredReaction += contact.force.norm();
+            arm["static_status"] = static_cast<int>(staticStep.status);
+            arm["static_reaction_n"] = measuredReaction;
+            arm["after_static_step_deviation_m"] = Deviation(authored, state);
+            if (staticStep.status == Status::Success)
+            {
+                state.velocities.back().z() = .02;
+                int steps = 0;
+                double peak = 0.0;
+                Status perturbationStatus = Status::Success;
+                for (; steps < 240; ++steps)
+                {
+                    const auto step = StepImplicitMomentumContact(rest, state, input, profile, {plane});
+                    perturbationStatus = step.status;
+                    if (step.status != Status::Success)
+                    {
+                        arm["perturbation_failure_reason"] = step.failureReason;
+                        break;
+                    }
+                    peak = std::max(peak, Deviation(authored, state));
+                }
+                arm["perturbation_status"] = static_cast<int>(perturbationStatus);
+                arm["perturbation_accepted_steps"] = steps;
+                arm["perturbation_peak_m"] = peak;
+                arm["perturbation_final_m"] = Deviation(authored, state);
+            }
+            arms.push_back(std::move(arm));
+        }
+        results.push_back({{"scale", scale}, {"target_reaction_n", reaction}, {"arms", arms}});
+    }
+    return results;
+}
+
+Json CenterlineJson(const std::vector<Vec3>& positions)
+{
+    Json result = Json::array();
+    for (const auto& point : positions)
+        result.push_back({point.x(), point.y(), point.z()});
+    return result;
+}
+
+Json HsuShoulderStatic(const RestState& authored, const State& target,
+    const std::vector<Vec3>& loads, bool permitStiffnessAdjustment)
+{
+    using namespace VL::Hair::HsuSagFree;
+    constexpr double flipMargin = .05;
+    constexpr double adjustmentMargin = 1.02;
+    constexpr double differenceStep = 1e-6;
+    const size_t segments = authored.lengths.size();
+    std::vector<Quat> frames(segments);
+    std::vector<double> lengths(segments);
+    std::vector<double> shearStiffness(segments);
+    std::vector<Vec3> shearTorques(segments);
+    Json result{{"status", "not_checked"}, {"allow_stiffness_adjustment", permitStiffnessAdjustment},
+        {"shear_adjusted_count", 0}, {"bend_adjusted_count", 0},
+        {"max_shear_multiplier", 1.0}, {"max_bend_multiplier", 1.0}};
+    Vec3 internalLoad = Vec3::Zero();
+    const Quat reverseDirector(Eigen::AngleAxisd(Pi, Vec3::UnitX()));
+    for (size_t end = segments; end > 0; --end)
+    {
+        const size_t segment = end - 1;
+        if (authored.inverseMasses[end] == 0.0)
+            internalLoad.setZero();
+        else
+            internalLoad -= loads[end];
+        const Vec3 chord = target.positions[segment] - target.positions[end];
+        const double nominal = authored.stretchShear[segment].z() * authored.lengths[segment];
+        shearStiffness[segment] = nominal;
+        const Quat reference = target.orientations[segment] * reverseDirector;
+        auto initialized = InitializeLocalForce(chord, internalLoad, nominal, reference);
+        if (!initialized && permitStiffnessAdjustment)
+        {
+            const double required = 2.0 * (chord.norm() * internalLoad.norm() - chord.dot(internalLoad));
+            shearStiffness[segment] = std::max(nominal, adjustmentMargin * required);
+            initialized = InitializeLocalForce(chord, internalLoad, shearStiffness[segment], reference);
+            if (shearStiffness[segment] > nominal)
+            {
+                result["shear_adjusted_count"] = result["shear_adjusted_count"].get<int>() + 1;
+                result["max_shear_multiplier"] = std::max(result["max_shear_multiplier"].get<double>(),
+                    shearStiffness[segment] / nominal);
+            }
+        }
+        if (!initialized)
+        {
+            result["status"] = "local_force_infeasible";
+            result["failed_segment"] = segment;
+            return result;
+        }
+        frames[segment] = initialized->orientation;
+        lengths[segment] = initialized->segment.restLength;
+        shearTorques[segment] = lengths[segment] *
+            initialized->segment.director.cross(internalLoad);
+    }
+    std::vector<TorqueJoint> joints(segments - 1);
+    std::vector<Quat> restRelative(joints.size());
+    Json rejectedJoints = Json::array();
+    Vec3 torqueOnRight = Vec3::Zero();
+    double maximumRequiredMultiplier = 1.0;
+    for (size_t right = segments - 1; right > 0; --right)
+    {
+        const size_t joint = right - 1;
+        torqueOnRight -= shearTorques[right];
+        const double meanLength = .5 * (lengths[joint] + lengths[right]);
+        const double nominal = authored.bendTwist[joint].head<2>().mean() * meanLength;
+        joints[joint] = {meanLength, nominal};
+        auto initialized = InitializeLocalTorque(frames[joint], frames[right], torqueOnRight,
+            joints[joint], flipMargin);
+        if (!initialized)
+        {
+            const Quat relative = frames[joint].conjugate() * frames[right];
+            const double budget = std::min(std::abs(relative.w()), 1.0 - flipMargin);
+            const double required = .5 * meanLength * meanLength * torqueOnRight.norm() / budget;
+            const double multiplier = required / nominal;
+            maximumRequiredMultiplier = std::max(maximumRequiredMultiplier, multiplier);
+            rejectedJoints.push_back(joint);
+            if (permitStiffnessAdjustment && std::isfinite(required) && required > 0.0)
+            {
+                joints[joint].stiffness = std::max(nominal, adjustmentMargin * required);
+                initialized = InitializeLocalTorque(frames[joint], frames[right], torqueOnRight,
+                    joints[joint], flipMargin);
+                result["bend_adjusted_count"] = result["bend_adjusted_count"].get<int>() + 1;
+                result["max_bend_multiplier"] = std::max(result["max_bend_multiplier"].get<double>(),
+                    joints[joint].stiffness / nominal);
+            }
+        }
+        if (initialized)
+            restRelative[joint] = *initialized;
+        else
+            result["status"] = "local_torque_infeasible";
+    }
+    result["nominal_rejected_joints"] = std::move(rejectedJoints);
+    result["max_required_bend_multiplier"] = maximumRequiredMultiplier;
+    if (result["status"] == "local_torque_infeasible")
+        return result;
+
+    const auto energy = [&](const std::vector<Vec3>& positions, const std::vector<Quat>& orientations) {
+        double value = 0.0;
+        for (size_t segment = 0; segment < segments; ++segment)
+        {
+            const Vec3 shear = (positions[segment] - positions[segment + 1]) / lengths[segment]
+                - orientations[segment] * Vec3::UnitZ();
+            value += .5 * shearStiffness[segment] * shear.squaredNorm();
+        }
+        for (size_t joint = 0; joint < joints.size(); ++joint)
+        {
+            const Quat relative = orientations[joint].conjugate() * orientations[joint + 1];
+            const double sign = relative.coeffs().dot(restRelative[joint].coeffs()) < 0.0 ? -1.0 : 1.0;
+            value += 2.0 * joints[joint].stiffness *
+                (relative.coeffs() - sign * restRelative[joint].coeffs()).squaredNorm() /
+                (joints[joint].restLength * joints[joint].restLength);
+        }
+        return value;
+    };
+    double maxForce = 0.0;
+    double maxTorque = 0.0;
+    for (size_t point = 1; point < target.positions.size(); ++point)
+    {
+        if (authored.inverseMasses[point] == 0.0)
+            continue;
+        Vec3 total = loads[point];
+        for (int axis = 0; axis < 3; ++axis)
+        {
+            auto positive = target.positions;
+            auto negative = target.positions;
+            positive[point][axis] += differenceStep;
+            negative[point][axis] -= differenceStep;
+            total[axis] += (energy(negative, frames) - energy(positive, frames)) / (2.0 * differenceStep);
+        }
+        maxForce = std::max(maxForce, total.norm());
+    }
+    for (size_t segment = 1; segment < segments; ++segment)
+    {
+        Vec3 total;
+        for (int axis = 0; axis < 3; ++axis)
+        {
+            auto positive = frames;
+            auto negative = frames;
+            positive[segment] = Quat(Eigen::AngleAxisd(differenceStep, Vec3::Unit(axis))) * frames[segment];
+            negative[segment] = Quat(Eigen::AngleAxisd(-differenceStep, Vec3::Unit(axis))) * frames[segment];
+            total[axis] = (energy(target.positions, negative) - energy(target.positions, positive)) /
+                (2.0 * differenceStep);
+        }
+        maxTorque = std::max(maxTorque, total.norm());
+    }
+    result["status"] = maxForce <= 1e-9 && maxTorque <= 1e-9 ?
+        "static_residual_pass" : "static_residual_fail";
+    result["max_force_residual_n"] = maxForce;
+    result["max_torque_residual_nm"] = maxTorque;
+    result["centerline_m"] = CenterlineJson(target.positions);
+    return result;
+}
+
+Json RunShoulderSagAb(const Inputs& assets, const std::filesystem::path& root,
+    bool fitFrames, bool captureCenterlines, bool paperStatic)
+{
+    constexpr unsigned phaseSteps = 240;
+    constexpr double impulseVelocity = .02;
+    const auto constraints = Constraints(assets, "capsules", Pose("static", 0));
+    Json summary{{"protocol", "isolated-current-rod-sag-ab-not-Hsu-MPM"},
+        {"steps_per_phase", phaseSteps}, {"impulse_velocity_m_s", impulseVelocity},
+        {"step_seconds", StepSeconds}, {"support_enabled", false},
+        {"cases", Json::array()}};
+    if (fitFrames)
+        summary["frame_fixtures"] = RunFrameFixtures();
+    if (captureCenterlines)
+    {
+        const auto& capsule = assets.capsules.at(2).second;
+        summary["shoulder_capsule_m"] = {{"endpoints", CenterlineJson({capsule.a, capsule.b})},
+            {"radius", capsule.radius}};
+    }
+    for (const uint32_t source : {24725u, 20962u})
+    {
+        const RestState authored = Rest(assets, source);
+        const auto profile = BuildProgressiveSupport(authored);
+        State target = MakeAuthoredState(authored);
+        StepInput input;
+        input.stepSeconds = StepSeconds;
+        input.root.position = authored.positions.front();
+        input.root.orientation = authored.orientations.front();
+        input.contactMargin = Material{}.radius;
+        input.supportEnabled = false;
+        const auto repair = RepairInitialContactOverlap(authored, target, input, profile, constraints);
+        Json report{{"source_guide_id", source}, {"shared_repair_m", Deviation(authored, target)},
+            {"arms", Json::array()}};
+        if (captureCenterlines)
+            report["authored_centerline_m"] = CenterlineJson(authored.positions);
+        if (repair.status != Status::Success || Deviation(authored, target) > .0005)
+            throw std::runtime_error("Shoulder fixture requires at most 0.5 mm common contact correction");
+        const auto& shoulder = constraints.at(2);
+        size_t contactPoint = 0;
+        Vec3 normal = Vec3::Zero();
+        for (size_t point = 1; point < target.positions.size(); ++point)
+        {
+            if (authored.inverseMasses[point] == 0.0)
+                continue;
+            const auto geometry = shoulder.sample(target.positions[point]);
+            if (std::abs(geometry.distance - input.contactMargin) <= 1e-9 * authored.totalLength &&
+                geometry.gradient.normalized().y() > normal.y())
+            {
+                contactPoint = point;
+                normal = geometry.gradient.normalized();
+            }
+        }
+        if (contactPoint == 0)
+            throw std::runtime_error("Authored shoulder fixture has no upward unilateral contact");
+        std::vector<Vec3> gravityLoads;
+        double weight = 0.0;
+        for (const double mass : authored.masses)
+        {
+            gravityLoads.push_back(mass * input.gravity);
+            weight += mass * input.gravity.norm();
+        }
+        const auto withReaction = [&](double reaction) {
+            auto loads = gravityLoads;
+            loads[contactPoint] += reaction * normal;
+            return InverseRest(authored, target, loads);
+        };
+        const RestState zeroLoad = withReaction(0.0);
+        const RestState unitLoad = withReaction(weight);
+        const double zero = EvaluateEnergy(zeroLoad, target).Total();
+        const double positive = EvaluateEnergy(unitLoad, target).Total();
+        const double negative = EvaluateEnergy(withReaction(-weight), target).Total();
+        const double curvature = positive + negative - 2.0 * zero;
+        const double energyMinimum = curvature > 0 ?
+            std::max(0.0, (negative - positive) / (2.0 * curvature)) : 0.0;
+        double lower = 0.0;
+        double upper = std::numeric_limits<double>::infinity();
+        for (size_t joint = 0; joint < zeroLoad.restJointAngles.size(); ++joint)
+        {
+            const Vec3 origin = zeroLoad.restJointAngles[joint];
+            const Vec3 direction = unitLoad.restJointAngles[joint] - origin;
+            const double quadratic = direction.squaredNorm();
+            const double linearHalf = origin.dot(direction);
+            const double constant = origin.squaredNorm() - std::pow(RotationLimit - 1e-8, 2);
+            if (quadratic <= 1e-28)
+            {
+                if (constant > 0.0)
+                    upper = -1.0;
+                continue;
+            }
+            const double discriminant = linearHalf * linearHalf - quadratic * constant;
+            if (discriminant < 0.0)
+            {
+                upper = -1.0;
+                continue;
+            }
+            const double radius = std::sqrt(discriminant);
+            lower = std::max(lower, (-linearHalf - radius) / quadratic);
+            upper = std::min(upper, (-linearHalf + radius) / quadratic);
+        }
+        const bool compatible = lower <= upper;
+        const double reaction = weight *
+            (compatible ? std::clamp(energyMinimum, lower, upper) : energyMinimum);
+        const RestState inverse = withReaction(reaction);
+        report["contact_point"] = contactPoint;
+        report["contact"] = shoulder.identity;
+        report["target_reaction_n"] = reaction;
+        report["groom_weight_n"] = weight;
+        report["rotation_domain_compatible"] = compatible;
+        report["admissible_reaction_ratio"] = compatible ?
+            Json::array({lower, std::isfinite(upper) ? Json(upper) : Json(nullptr)}) : Json(nullptr);
+        if (paperStatic)
+        {
+            auto loads = gravityLoads;
+            loads[contactPoint] += reaction * normal;
+            report["hsu_static"] = {{"nominal", HsuShoulderStatic(authored, target, loads, false)},
+                {"adjusted", HsuShoulderStatic(authored, target, loads, true)}};
+        }
+        State fittedTarget = target;
+        RestState fittedRest = inverse;
+        if (fitFrames)
+        {
+            auto loads = gravityLoads;
+            loads[contactPoint] += reaction * normal;
+            fittedTarget = FitTargetFrames(authored, target, loads);
+            fittedRest = InverseRest(authored, fittedTarget, loads);
+        }
+        for (unsigned arm = 0; arm < (fitFrames ? 3u : 2u); ++arm)
+        {
+            const auto& rest = arm == 0 ? authored : arm == 1 ? inverse : fittedRest;
+            const State& initial = arm == 2 ? fittedTarget : target;
+            const double targetReaction = arm > 0 ? reaction : 0.0;
+            auto residual = EvaluateImplicitResidual(rest, initial, initial, input);
+            residual[contactPoint].head<3>() -= targetReaction * normal;
+            double maxForce = 0.0;
+            double maxTorque = 0.0;
+            for (size_t point = 0; point < target.positions.size(); ++point)
+            {
+                if (rest.inverseMasses[point] > 0.0)
+                    maxForce = std::max(maxForce, residual[point].head<3>().norm());
+                if (point > 0 && point < target.orientations.size())
+                    maxTorque = std::max(maxTorque, residual[point].tail<3>().norm());
+            }
+            const std::string label = arm == 0 ? "authored" : arm == 1 ? "inverse" : "inverse-frame-fit";
+            auto trace = Open(root / (std::to_string(source) + "-" + label + ".csv"));
+            trace << "step,author_deviation_m,contact_reaction_n,max_penetration_m\n";
+            State state = initial;
+            State settled = initial;
+            unsigned accepted = 0;
+            double peakResponse = 0.0;
+            double staticMax = Deviation(authored, target);
+            double staticFinal = staticMax;
+            double staticReaction = 0.0;
+            double penetration = 0.0;
+            std::string failure;
+            const bool captureArm = captureCenterlines && arm == 0;
+            Json frames = Json::array();
+            if (captureArm)
+                frames.push_back({{"step", 0}, {"max_deviation_m", staticMax},
+                    {"centerline_m", CenterlineJson(state.positions)}});
+            for (unsigned step = 1; step <= 2 * phaseSteps; ++step)
+            {
+                if (step == phaseSteps + 1)
+                {
+                    settled = state;
+                    for (size_t point = 0; point < state.positions.size(); ++point)
+                        if (rest.inverseMasses[point] > 0.0)
+                            state.velocities[point].x() += impulseVelocity;
+                }
+                const auto result = StepImplicitMomentumContact(rest, state, input, profile, constraints);
+                if (result.status != Status::Success)
+                {
+                    failure = std::to_string(static_cast<int>(result.status)) + ":" + result.failureReason;
+                    break;
+                }
+                ++accepted;
+                double measuredReaction = 0.0;
+                for (const auto& contact : result.contacts)
+                    if (contact.point == contactPoint && contact.identity == shoulder.identity)
+                        measuredReaction += contact.force.norm();
+                const double deviation = Deviation(authored, state);
+                if (captureArm && step % 8 == 0)
+                    frames.push_back({{"step", step}, {"max_deviation_m", deviation},
+                        {"centerline_m", CenterlineJson(state.positions)}});
+                trace << step << ',' << deviation << ',' << measuredReaction << ','
+                    << result.maximumGeometricPenetration << '\n';
+                penetration = std::max(penetration, result.maximumGeometricPenetration);
+                if (step <= phaseSteps)
+                {
+                    staticMax = std::max(staticMax, deviation);
+                    staticFinal = deviation;
+                    staticReaction = measuredReaction;
+                }
+                else
+                    for (size_t point = 0; point < state.positions.size(); ++point)
+                        peakResponse = std::max(peakResponse,
+                            (state.positions[point] - settled.positions[point]).norm());
+            }
+            double finalSpeed = 0.0;
+            for (const auto& velocity : state.velocities)
+                finalSpeed = std::max(finalSpeed, velocity.norm());
+            report["arms"].push_back({{"name", label}, {"accepted_steps", accepted},
+                {"failure", failure}, {"initial_max_force_n", maxForce},
+                {"initial_max_torque_nm", maxTorque}, {"static_peak_deviation_m", staticMax},
+                {"static_final_deviation_m", staticFinal}, {"max_rest_angle_rad", MaximumRestAngle(rest)},
+                {"frame_change_rad", MaximumFrameChange(target, initial)},
+                {"static_final_reaction_n", staticReaction}, {"perturbation_peak_m", peakResponse},
+                {"final_deviation_m", Deviation(authored, state)}, {"final_speed_m_s", finalSpeed},
+                {"max_penetration_m", penetration}});
+            if (captureArm)
+                report["authored_motion"] = std::move(frames);
+        }
+        summary["cases"].push_back(std::move(report));
+    }
+    return summary;
+}
+
 Json RunCase(const Inputs& assets, uint32_t source, const std::string& component,
     const std::string& scenario, unsigned steps, const std::filesystem::path& root, bool preflight,
     bool traceFirst = false, unsigned traceFromStep = std::numeric_limits<unsigned>::max())
@@ -896,7 +1470,8 @@ int Run(int argc, char** argv)
         else throw std::runtime_error("Unknown option " + argument);
     }
     if (output.empty() || std::filesystem::exists(output) ||
-        (mode != "preflight" && mode != "probe" && mode != "long") ||
+        (mode != "preflight" && mode != "probe" && mode != "long" && mode != "shoulder-sag-ab" &&
+            mode != "shoulder-frame-ab" && mode != "shoulder-viz" && mode != "shoulder-paper-static") ||
         (geometry != "combined" && geometry != "sdf") ||
         (caseSet != "all" && caseSet != "capsule-failures" && caseSet != "capsule-prefix" &&
             caseSet != "sdf-exclusion-prefix" && caseSet != "sdf-exclusion-long" &&
@@ -921,6 +1496,18 @@ int Run(int argc, char** argv)
         throw std::runtime_error("Smooth8924 prefix requires explicit smooth SDF-primary identity");
     std::filesystem::create_directories(output);
     Inputs assets = Load(resources, scene, geometry == "sdf");
+    if (mode == "shoulder-sag-ab" || mode == "shoulder-frame-ab" || mode == "shoulder-viz" ||
+        mode == "shoulder-paper-static")
+    {
+        if (geometry != "combined" || scenarioFilter != "all" ||
+            caseSet != "all" || fieldSampler != "trilinear")
+            throw std::runtime_error("Shoulder A/B uses the tracked capsule fixture only");
+        auto report = Open(output / "summary.json");
+        report << RunShoulderSagAb(assets, output, mode == "shoulder-frame-ab",
+            mode == "shoulder-viz" || mode == "shoulder-paper-static", mode == "shoulder-paper-static")
+            .dump(2) << '\n';
+        return 0;
+    }
     if (fieldSampler == SmoothSdfIdentity)
     {
         SmoothSdfGridSI smoothGrid;

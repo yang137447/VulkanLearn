@@ -13,6 +13,7 @@
 
 #include <nlohmann/json.hpp>
 
+#include "hair/rodGpuPoseClock.h"
 #include "hair/rod/rodImplicit.h"
 #include "hair/rod/rodEnergy.h"
 #include "hair/rod/rodSectionInertia.h"
@@ -22,6 +23,40 @@ namespace
 {
 using namespace VL::Hair::Rod;
 using Json = nlohmann::json;
+
+TEST(RodGpuPoseClock, RecoversWithoutPermanentPoseLagAfterSlowFrames)
+{
+    VL::Hair::RodGpuPoseClock clock;
+    constexpr double step = 1.0 / 120.0;
+    constexpr double maxDebt = 0.5;
+    const auto advance = [&](double frameSeconds) {
+        clock.Receive(frameSeconds, maxDebt);
+        EXPECT_LE(clock.DebtSeconds(), maxDebt + 1.0e-9);
+        const double steps = std::min(4.0, std::floor((clock.DebtSeconds() + 1.0e-9) / step));
+        clock.dispatchedSeconds += steps * step;
+    };
+    for (int frame = 0; frame < 300; ++frame)
+        advance(0.0579);
+    EXPECT_GT(clock.droppedSeconds, 6.0);
+    EXPECT_LE(clock.receivedSeconds - clock.PoseSeconds(), maxDebt);
+
+    const double droppedBeforeRecovery = clock.droppedSeconds;
+    for (int frame = 0; frame < 300; ++frame)
+        advance(1.0 / 60.0);
+    EXPECT_EQ(clock.droppedSeconds, droppedBeforeRecovery);
+    EXPECT_NEAR(clock.PoseSeconds(), clock.receivedSeconds, step);
+}
+
+TEST(RodGpuPoseClock, DropsOnlyTheExcessAndKeepsDispatchedTimeSeparate)
+{
+    VL::Hair::RodGpuPoseClock clock;
+    EXPECT_EQ(clock.Receive(0.125, 0.5), 0.0);
+    clock.dispatchedSeconds = 0.0625;
+    EXPECT_EQ(clock.Receive(0.5, 0.5), 0.0625);
+    EXPECT_EQ(clock.dispatchedSeconds, 0.0625);
+    EXPECT_EQ(clock.PoseSeconds(), 0.125);
+    EXPECT_EQ(clock.DebtSeconds(), 0.5);
+}
 
 std::filesystem::path EvidenceDirectory()
 {

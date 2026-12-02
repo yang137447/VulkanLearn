@@ -1,9 +1,18 @@
 #include "shader/reload/shaderFileMonitor.h"
 
 #include <algorithm>
+#include <condition_variable>
+#include <cstdlib>
+#include <exception>
+#include <functional>
+#include <iostream>
+#include <mutex>
 #include <set>
 #include <stdexcept>
+#include <string_view>
 #include <system_error>
+#include <thread>
+#include <utility>
 
 #include "shader/build/contentHash.h"
 
@@ -112,6 +121,15 @@ std::optional<ShaderFileMonitor::ChangeBatch> ShaderFileMonitor::Poll()
     {
         return std::nullopt;
     }
+    static const bool diagnosticScanOff = [] {
+        const char* value = std::getenv("VL_SHADER_FILE_SCAN_OFF");
+        const bool disabled = value && std::string_view(value) == "1";
+        if (disabled)
+            std::cout << "[ShaderFileMonitor] periodic source scan disabled for profiling\n";
+        return disabled;
+    }();
+    if (diagnosticScanOff)
+        return std::nullopt;
 
     const auto now = std::chrono::steady_clock::now();
     if (testScanSuspended)
@@ -398,6 +416,189 @@ std::string ShaderFileMonitor::HashSourceOrDefer(
         // next poll re-hashes it; no half-written content is ever committed.
         return {};
     }
+}
+
+struct ShaderFileScanWorker::Impl
+{
+    using Clock = std::chrono::steady_clock;
+    using Interval = std::chrono::milliseconds;
+    using Control = std::function<void(ShaderFileMonitor&, Interval&, bool&)>;
+
+    Impl(const std::filesystem::path& root, Interval interval)
+    {
+        interval = std::max(interval, Interval(1));
+        monitor.Initialize(root, Interval(0));
+        worker = std::thread([this, interval] { Run(interval); });
+    }
+
+    ~Impl()
+    {
+        {
+            std::lock_guard lock(mutex);
+            stopping = true;
+        }
+        condition.notify_all();
+        worker.join();
+    }
+
+    void Run(Interval interval)
+    {
+        try
+        {
+            auto nextScan = Clock::now();
+            bool suspended = false;
+            std::unique_lock lock(mutex);
+            const auto requestPending = [&] { return stopping || control != nullptr; };
+            while (!stopping)
+            {
+                if (control)
+                {
+                    auto task = std::exchange(control, {});
+                    auto refreshed = std::move(refreshIdentities);
+                    const auto version = requestedControl;
+                    lock.unlock();
+                    task(monitor, interval, suspended);
+                    const bool unstable = monitor.HasUnstableSourceChanges();
+                    lock.lock();
+                    for (const auto& identity : refreshed)
+                    {
+                        pendingObserved.erase(identity);
+                        pendingChanged.erase(identity);
+                    }
+                    unstableSources = unstable;
+                    appliedControl = version;
+                    nextScan = Clock::now();
+                    condition.notify_all();
+                    continue;
+                }
+                if (suspended)
+                {
+                    condition.wait(lock, requestPending);
+                    continue;
+                }
+                if (condition.wait_until(lock, nextScan, requestPending))
+                    continue;
+                const auto started = Clock::now();
+                lock.unlock();
+                auto batch = monitor.Poll();
+                const bool unstable = monitor.HasUnstableSourceChanges();
+                const auto count = monitor.GetScanCount();
+                lock.lock();
+                if (batch)
+                {
+                    pendingObserved.insert(batch->observedSources.begin(), batch->observedSources.end());
+                    pendingChanged.insert(batch->changedSources.begin(), batch->changedSources.end());
+                }
+                unstableSources = unstable;
+                scanCount = count;
+                nextScan = started + interval;
+            }
+        }
+        catch (...)
+        {
+            {
+                std::lock_guard lock(mutex);
+                failure = std::current_exception();
+            }
+            condition.notify_all();
+        }
+    }
+
+    void ApplyControl(Control task, std::vector<std::string> refreshed = {})
+    {
+        std::unique_lock lock(mutex);
+        if (failure)
+            std::rethrow_exception(failure);
+        if (stopping || requestedControl != appliedControl)
+            throw std::logic_error("Shader scan control requires the owning thread");
+        control = std::move(task);
+        refreshIdentities = std::move(refreshed);
+        const auto version = ++requestedControl;
+        condition.notify_all();
+        condition.wait(lock, [&] { return appliedControl == version || failure || stopping; });
+        if (failure)
+            std::rethrow_exception(failure);
+    }
+
+    ShaderFileMonitor monitor;
+    std::thread worker;
+    mutable std::mutex mutex;
+    std::condition_variable condition;
+    std::set<std::string> pendingObserved;
+    std::set<std::string> pendingChanged;
+    Control control;
+    std::vector<std::string> refreshIdentities;
+    std::exception_ptr failure;
+    size_t requestedControl = 0;
+    size_t appliedControl = 0;
+    size_t scanCount = 0;
+    bool unstableSources = false;
+    bool stopping = false;
+};
+
+ShaderFileScanWorker::ShaderFileScanWorker() = default;
+ShaderFileScanWorker::~ShaderFileScanWorker() = default;
+
+void ShaderFileScanWorker::Initialize(const std::filesystem::path& shaderRoot, std::chrono::milliseconds interval)
+{
+    impl.reset();
+    impl = std::make_unique<Impl>(shaderRoot, interval);
+}
+
+std::optional<ShaderFileMonitor::ChangeBatch> ShaderFileScanWorker::TakeChanges()
+{
+    if (!impl)
+        return std::nullopt;
+    std::set<std::string> observed;
+    std::set<std::string> changed;
+    {
+        std::lock_guard lock(impl->mutex);
+        if (impl->failure)
+            std::rethrow_exception(impl->failure);
+        observed.swap(impl->pendingObserved);
+        changed.swap(impl->pendingChanged);
+    }
+    if (observed.empty() && changed.empty())
+        return std::nullopt;
+    return ShaderFileMonitor::ChangeBatch{
+        {observed.begin(), observed.end()}, {changed.begin(), changed.end()}};
+}
+
+bool ShaderFileScanWorker::HasUnstableSourceChanges() const
+{
+    if (!impl)
+        return false;
+    std::lock_guard lock(impl->mutex);
+    return impl->unstableSources;
+}
+
+size_t ShaderFileScanWorker::GetScanCount() const
+{
+    if (!impl)
+        return 0;
+    std::lock_guard lock(impl->mutex);
+    return impl->scanCount;
+}
+
+void ShaderFileScanWorker::SetTestPollInterval(std::chrono::milliseconds interval)
+{
+    impl->ApplyControl([interval](ShaderFileMonitor&, auto& runningInterval, bool&) {
+        runningInterval = std::max(interval, std::chrono::milliseconds(1));
+    });
+}
+
+void ShaderFileScanWorker::SetTestScanSuspended(bool suspended)
+{
+    impl->ApplyControl([suspended](ShaderFileMonitor&, auto&, bool& runningSuspended) {
+        runningSuspended = suspended;
+    });
+}
+
+void ShaderFileScanWorker::RefreshBaselineForSources(const std::vector<std::string>& normalizedSources)
+{
+    impl->ApplyControl([normalizedSources](ShaderFileMonitor& monitor, auto&, bool&) {
+        monitor.RefreshBaselineForSources(normalizedSources);
+    }, normalizedSources);
 }
 
 } // namespace VL

@@ -140,7 +140,7 @@ private:
 
     ShaderCompiler* shaderCompiler = nullptr;
     ShaderReloadCoordinator* shaderReloadCoordinator = nullptr;
-    std::unique_ptr<ShaderFileMonitor> shaderFileMonitor;
+    std::unique_ptr<ShaderFileScanWorker> shaderFileMonitor;
     std::unique_ptr<ShaderCompileWorker> shaderCompileWorker;
     std::filesystem::path shaderRoot;
 
