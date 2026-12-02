@@ -63,6 +63,8 @@ struct HairMaterialInputs
 
 struct ClothMaterialInputs
 {
+    vec3 fuzzColor;
+    float weight;
     vec3 sheenColor;
     float sheenRoughness;
     // signed anisotropy：正值沿 fiber tangent 拉伸，负值交换 tangent/bitangent 主轴。
@@ -181,6 +183,8 @@ MaterialInputs CreateDefaultMaterialInputs()
     inputs.modelInputs.subsurfaceProfile.transmissionWeight = 0.0;
     inputs.modelInputs.hair.backlit = 0.0;
     inputs.modelInputs.hair.absorption = vec3(1.0);
+    inputs.modelInputs.cloth.fuzzColor = vec3(0.0);
+    inputs.modelInputs.cloth.weight = 0.0;
     inputs.modelInputs.cloth.sheenColor = vec3(0.0);
     inputs.modelInputs.cloth.sheenRoughness = 0.5;
     inputs.modelInputs.cloth.anisotropy = 0.0;

@@ -1,0 +1,33 @@
+{
+  "name": "M_offlineTheOrderVelvet",
+  "type": "material",
+  "shadingModel": "DefaultLit",
+  "realtimeSupported": false,
+  "offlineModel": "TheOrderVelvet",
+  "renderStates": {"renderMode": "Opaque", "cullMode": "None"},
+  "macros": {},
+  "parameters": {
+    "u_alpha": {"type": "float", "default": 0.5, "range": {"min": 0.02, "max": 1}, "description": "Eq. (22) inverse-Gaussian width; not perceptual roughness"},
+    "u_baseColor": {
+      "type": "color", "default": [0.14, 0.11, 0.18, 1],
+      "description": "Linear diffuse reflectance",
+      "channels": {
+        "x": {"name": "red", "description": "Linear red diffuse reflectance", "range": {"min": 0, "max": 1}},
+        "y": {"name": "green", "description": "Linear green diffuse reflectance", "range": {"min": 0, "max": 1}},
+        "z": {"name": "blue", "description": "Linear blue diffuse reflectance", "range": {"min": 0, "max": 1}},
+        "w": {"name": "opacity", "description": "Fixed opaque", "range": {"min": 1, "max": 1}}
+      }
+    },
+    "u_f0": {
+      "type": "color", "default": [0.04, 0.04, 0.04, 1],
+      "description": "Linear RGB normal-incidence Schlick reflectance",
+      "channels": {
+        "x": {"name": "red", "description": "Red normal-incidence reflectance", "range": {"min": 0, "max": 1}},
+        "y": {"name": "green", "description": "Green normal-incidence reflectance", "range": {"min": 0, "max": 1}},
+        "z": {"name": "blue", "description": "Blue normal-incidence reflectance", "range": {"min": 0, "max": 1}},
+        "w": {"name": "unused", "description": "Unused by the BRDF", "range": {"min": 1, "max": 1}}
+      }
+    }
+  },
+  "textures": {}
+}

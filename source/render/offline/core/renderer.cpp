@@ -290,6 +290,13 @@ Vec3 evaluateBsdf(const AlbedoTable& albedo, Hit hit, Vec3 view, Vec3 light)
     if (dot(hit.normal, view) <= 0.0 || dot(hit.normal, light) <= 0.0) return {};
     if (instance.model == SurfaceModel::Lambert)
         return sampledBase / kPi;
+    if (instance.model == SurfaceModel::Ue4Cloth)
+        return ue4ClothBrdf(hit.normal, view, light, hit.roughness,
+            sampledBase, instance.specularF0, sampledSheen, instance.clothWeight);
+    if (instance.model == SurfaceModel::TheOrderVelvet ||
+        instance.model == SurfaceModel::TheOrderGgx)
+        return theOrderClothBrdf(instance.model, hit.normal, view, light,
+            hit.roughness, sampledBase, instance.specularF0);
     if (instance.model == SurfaceModel::AshikhminVelvet)
         return velvetBrdf(*instance.velvet, hit.normal, view, light);
     if (instance.model == SurfaceModel::AshikhminSatin)
