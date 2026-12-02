@@ -224,6 +224,46 @@ bool CsmRuntime::SetShadowCascadeBiasDistribution(
     return true;
 }
 
+bool CsmRuntime::SetShadowSourceAngle(
+    float value,
+    std::string& outMessage)
+{
+    if (!std::isfinite(value) || value < 0.0f ||
+        value > VL::CsmSettings::MaxShadowSourceAngle)
+    {
+        outMessage =
+            "CSM shadow source angle must be in the range [0, 8] degrees.";
+        return false;
+    }
+
+    {
+        std::lock_guard<std::mutex> lock(csmSettingsMutex);
+        csmSettings.shadowSourceAngle = value;
+        csmSettingsRevision.fetch_add(1, std::memory_order_release);
+    }
+    outMessage =
+        "CSM shadow source angle set to " +
+        std::to_string(value) +
+        " degrees";
+    return true;
+}
+
+bool CsmRuntime::SetShadowFiltering(
+    CsmShadowFiltering filtering,
+    std::string& outMessage)
+{
+    {
+        std::lock_guard<std::mutex> lock(csmSettingsMutex);
+        csmSettings.shadowFiltering = filtering;
+        csmSettingsRevision.fetch_add(1, std::memory_order_release);
+    }
+    outMessage =
+        filtering == CsmShadowFiltering::Pcss
+            ? "CSM shadow filtering set to PCSS."
+            : "CSM shadow filtering set to PCF.";
+    return true;
+}
+
 bool CsmRuntime::IsEnabled() const noexcept
 {
     return frameCsmSettings.castShadows;
@@ -353,6 +393,24 @@ void CsmRuntime::BuildFrameData(
             1.0f +
             frameCsmSettings.shadowCascadeBiasDistribution *
                 static_cast<float>(cascadeIndex);
+        // PCSS 需要把前一级的 NDC 深度差换算成世界距离，再把世界半影
+        // 换算成 shadow-map texel。正交投影下两者都可以从最终投影矩阵
+        // 直接反推：x 方向 2 / P00 是整张图的水平世界宽度，z 方向
+        // 1 / |P22| 是 NDC 深度 0..1 对应的世界距离。
+        const float projectionX =
+            std::abs(params.projectionMatrix(0, 0));
+        const float projectionZ =
+            std::abs(params.projectionMatrix(2, 2));
+        const float worldPerTexel =
+            projectionX > 1.0e-6f
+                ? 2.0f /
+                    (projectionX *
+                     static_cast<float>(std::max(1u, passSizeWidth)))
+                : 0.0f;
+        const float worldPerNdcDepth =
+            projectionZ > 1.0e-6f
+                ? 1.0f / projectionZ
+                : 0.0f;
         shadowCascadeFrameData.bias[cascadeIndex] =
             Eigen::Vector4f(
                 frameCsmSettings.shadowBias *
@@ -360,8 +418,8 @@ void CsmRuntime::BuildFrameData(
                     cascadeBiasScale,
                 frameCsmSettings.shadowSlopeBias *
                     VL::CsmSettings::MaxSlopeBiasMultiplier,
-                0.0f,
-                0.0f);
+                worldPerTexel,
+                worldPerNdcDepth);
         previousSplit = splitFar;
     }
 

@@ -11,6 +11,12 @@
 // forward pass 才声明 shadowMap 输入，避免材质布局被无关 pass 污染。
 #if defined(VL_FORWARD_DECLARE_SHADOWMAP_INPUT)
 layout (set = 3, binding = 0) uniform sampler2DArrayShadow shadowMap;
+// PCSS blocker search 的未比较深度。opaque 与 transparent 的 set 3 空闲槽不同，
+// 由 pass 模板在 include 前定义 VL_FORWARD_SHADOWMAP_RAW_BINDING。
+#ifndef VL_FORWARD_SHADOWMAP_RAW_BINDING
+#define VL_FORWARD_SHADOWMAP_RAW_BINDING 8
+#endif
+layout (set = 3, binding = VL_FORWARD_SHADOWMAP_RAW_BINDING) uniform sampler2DArray shadowMapRaw;
 #endif
 // 局部光阴影图集是 forwardOpaque / forwardTransparent 的显式 pass 输入：
 // binding 6 接在 shadowMap(0) 与 forwardOpaque 的 DBuffer(1..5) 之后。
@@ -70,6 +76,7 @@ ForwardLightingResult ShadeDefaultLitForwardSurface(in MaterialSurface surface)
         int cascadeIndex = 0;
         result.shadow = CalculateCsmShadow(
             shadowMap,
+            shadowMapRaw,
             surface.worldPosition,
             surface.worldNormal,
             cascadeIndex);

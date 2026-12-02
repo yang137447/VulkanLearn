@@ -157,6 +157,12 @@ nlohmann::ordered_json BuildDirectionalLightShadowJson(
     shadowJson["shadowCascadeBiasDistribution"] =
         RoundSceneFloat(
             settings.shadowCascadeBiasDistribution);
+    shadowJson["shadowSourceAngle"] =
+        RoundSceneFloat(settings.shadowSourceAngle);
+    shadowJson["filtering"] =
+        settings.shadowFiltering == CsmShadowFiltering::Pcss
+            ? "pcss"
+            : "pcf";
     return shadowJson;
 }
 

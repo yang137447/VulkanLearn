@@ -73,6 +73,8 @@ enum class UiActionType
     SetCsmShadowBias,
     SetCsmShadowSlopeBias,
     SetCsmShadowCascadeBiasDistribution,
+    SetCsmShadowSourceAngle,
+    SetCsmShadowFiltering,
     SaveCsmSettingsToScene,
     SetEnvironmentIntensity,
     SetSunIntensity,

@@ -29,6 +29,18 @@ screenshot debug_view.bmp
 
 截图是显式调试操作，因此只在请求发生的帧执行一次 `WaitIdle`；正常帧路径不增加同步开销。
 
+## CSM Shadow Filtering
+
+```text
+csmshadowfiltering pcss
+csmshadowfiltering pcf
+```
+
+切换当前主方向光 CSM 的过滤路径：`pcss` 使用 blocker search 与可变半径 PCF，
+`pcf` 固定使用四 tap PCF。命令通过 `RuntimeCommandType::SetCsmShadowFiltering`
+在 GT 命令点执行，只改 `CsmRuntime` 的运行时设置，不写场景资产；`shadow.filtering`
+才是场景持久化字段。切换不需要重编译 shader。
+
 ## Particle Dump
 
 ```text

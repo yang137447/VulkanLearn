@@ -1830,5 +1830,23 @@ void DebugConsole::ProcessCommand(const std::string& line)
         return;
     }
 
+    if (command == "csmshadowfiltering")
+    {
+        std::string mode;
+        if (!(commandStream >> mode) ||
+            (mode != "pcss" && mode != "pcf"))
+        {
+            std::cout << "Usage: csmshadowfiltering <pcss|pcf>" << std::endl;
+            return;
+        }
+        VL::RuntimeCommand runtimeCommand;
+        runtimeCommand.type =
+            VL::RuntimeCommandType::SetCsmShadowFiltering;
+        runtimeCommand.intValue = mode == "pcss" ? 1 : 0;
+        runtimeCommand.sourceText = line;
+        commandBus.Queue(std::move(runtimeCommand));
+        return;
+    }
+
     std::cout << "Unknown command: " << command << std::endl;
 }

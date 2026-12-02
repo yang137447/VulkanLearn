@@ -165,6 +165,20 @@ bool RenderSystem::SetCsmShadowCascadeBiasDistribution(
     return csmRuntime.SetShadowCascadeBiasDistribution(value, outMessage);
 }
 
+bool RenderSystem::SetCsmShadowSourceAngle(
+    float value,
+    std::string& outMessage)
+{
+    return csmRuntime.SetShadowSourceAngle(value, outMessage);
+}
+
+bool RenderSystem::SetCsmShadowFiltering(
+    VL::CsmShadowFiltering filtering,
+    std::string& outMessage)
+{
+    return csmRuntime.SetShadowFiltering(filtering, outMessage);
+}
+
 VL::EnvironmentUpdateDiagnostics RenderSystem::GetEnvironmentUpdateDiagnostics() const
 {
     return environmentRuntime.GetDiagnostics();

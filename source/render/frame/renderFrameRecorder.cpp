@@ -137,6 +137,20 @@ void RenderFrameRecorder::UpdateGlobalUBOWithProjectionTransform(
         ubo.cascadeSplits = cascadeData.cascadeSplits;
         ubo.shadowBias = cascadeData.bias;
         ubo.csmParameters = cascadeData.csmParameters;
+        const float sourceAngleRadians =
+            frameSettings.shadowSourceAngle *
+            3.14159265358979323846f / 180.0f;
+        const bool pcssEnabled =
+            frameSettings.shadowFiltering ==
+                VL::CsmShadowFiltering::Pcss &&
+            frameSettings.shadowSourceAngle > 0.0f;
+        ubo.shadowFilteringParameters = Eigen::Vector4f(
+            pcssEnabled
+                ? std::tan(sourceAngleRadians * 0.5f)
+                : 0.0f,
+            VL::CsmSettings::PcssSearchRadiusTexels,
+            0.0f,
+            pcssEnabled ? 1.0f : 0.0f);
     }
     else
     {
@@ -145,6 +159,7 @@ void RenderFrameRecorder::UpdateGlobalUBOWithProjectionTransform(
         ubo.cascadeSplits = Eigen::Vector4f::Zero();
         ubo.shadowBias.fill(Eigen::Vector4f::Zero());
         ubo.csmParameters = Eigen::Vector4f::Zero();
+        ubo.shadowFilteringParameters = Eigen::Vector4f::Zero();
         for (Eigen::Matrix4f& lightViewProj : ubo.lightViewProj)
         {
             lightViewProj = Eigen::Matrix4f::Identity();
@@ -266,6 +281,8 @@ void RenderFrameRecorder::UpdateShadowGlobalUBO(
     ubo.cascadeSplits = cascadeData.cascadeSplits;
     ubo.shadowBias = cascadeData.bias;
     ubo.csmParameters = cascadeData.csmParameters;
+    // shadow pass 只写深度，不消费 PCSS；显式清零避免上传未初始化字段。
+    ubo.shadowFilteringParameters = Eigen::Vector4f::Zero();
     // environmentSH 由 GPU 在环境代际 commit 时广播，常规 CPU 上传会跳过该区间。
     ubo.debugViewMode = renderScene.debugViewMode;
     ubo.environmentIntensity = renderScene.environment.intensity;

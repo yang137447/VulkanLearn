@@ -206,6 +206,9 @@ void BuildUiEnvironmentLightingSection(
     section.csmShadowBias = csmSettings.shadowBias;
     section.csmShadowSlopeBias = csmSettings.shadowSlopeBias;
     section.csmShadowCascadeBiasDistribution = csmSettings.shadowCascadeBiasDistribution;
+    section.csmShadowSourceAngle = csmSettings.shadowSourceAngle;
+    section.csmPcssEnabled =
+        csmSettings.shadowFiltering == CsmShadowFiltering::Pcss;
     section.environmentIntensity = renderSystem.GetEnvironmentIntensity();
     section.sunIntensity = 1.0f;
     if (world && world->GetPrimaryDirectionalLight())

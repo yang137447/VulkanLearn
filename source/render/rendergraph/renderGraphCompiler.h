@@ -92,6 +92,9 @@ struct CompiledRenderGraphPassInputDescriptor
     // renderGraph 读取图内 attachment；worldTexture 读取 candidate World-local texture。
     std::string source = "renderGraph";
     uint32_t binding = 0;
+    // true 时使用同一深度资源的 nearest 原始深度 sampler，而不是 comparison sampler；
+    // 仅 PCSS blocker search 路径需要。
+    bool rawDepth = false;
 };
 
 enum class CompiledDepthCompareOp

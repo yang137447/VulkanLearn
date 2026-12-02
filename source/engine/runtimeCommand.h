@@ -106,6 +106,8 @@ enum class RuntimeCommandType
     SetCsmShadowBias,
     SetCsmShadowSlopeBias,
     SetCsmShadowCascadeBiasDistribution,
+    SetCsmShadowSourceAngle,
+    SetCsmShadowFiltering,
     SaveCsmSettingsToScene,
     ReloadShaders,
     ReloadAssembly,

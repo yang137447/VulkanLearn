@@ -38,7 +38,9 @@ bool IsSupportedShadowField(std::string_view field)
         field == "shadowDistanceFadeoutFraction" ||
         field == "shadowBias" ||
         field == "shadowSlopeBias" ||
-        field == "shadowCascadeBiasDistribution";
+        field == "shadowCascadeBiasDistribution" ||
+        field == "shadowSourceAngle" ||
+        field == "filtering";
 }
 
 RuntimeResult<void> ReadOptionalUnitFloat(
@@ -243,6 +245,58 @@ RuntimeResult<CsmSettings> BuildDirectionalLightCsmSettings(
     if (valueResult.IsFailure())
     {
         return RuntimeResult<CsmSettings>::Failure(valueResult.Error());
+    }
+
+    if (shadowJson.contains("shadowSourceAngle"))
+    {
+        if (!IsFiniteNumber(shadowJson["shadowSourceAngle"]))
+        {
+            return InvalidSceneCsm(
+                "DirectionalLight.shadow.shadowSourceAngle must be a finite number.",
+                scenePath,
+                "directionalLight.shadow.shadowSourceAngle");
+        }
+        settings.shadowSourceAngle =
+            shadowJson["shadowSourceAngle"].get<float>();
+        if (settings.shadowSourceAngle < 0.0f ||
+            settings.shadowSourceAngle >
+                CsmSettings::MaxShadowSourceAngle)
+        {
+            return InvalidSceneCsm(
+                "DirectionalLight.shadow.shadowSourceAngle must be in the range [0, 8] degrees.",
+                scenePath,
+                "directionalLight.shadow.shadowSourceAngle");
+        }
+    }
+
+    if (shadowJson.contains("filtering"))
+    {
+        if (!shadowJson["filtering"].is_string())
+        {
+            return InvalidSceneCsm(
+                "DirectionalLight.shadow.filtering must be a string.",
+                scenePath,
+                "directionalLight.shadow.filtering");
+        }
+        const std::string filtering =
+            shadowJson["filtering"].get<std::string>();
+        if (filtering == "pcf")
+        {
+            settings.shadowFiltering =
+                CsmShadowFiltering::Pcf;
+        }
+        else if (filtering == "pcss")
+        {
+            settings.shadowFiltering =
+                CsmShadowFiltering::Pcss;
+        }
+        else
+        {
+            return InvalidSceneCsm(
+                "DirectionalLight.shadow.filtering must be pcf or pcss.",
+                scenePath,
+                "directionalLight.shadow.filtering");
+        }
     }
 
     return RuntimeResult<CsmSettings>::Success(std::move(settings));

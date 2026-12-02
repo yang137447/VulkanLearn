@@ -294,6 +294,14 @@ void ApplyQueuedEngineUiActions(
                 RuntimeCommandType::SetCsmShadowCascadeBiasDistribution;
             command.floatValue = action.floatValue;
             break;
+        case UiActionType::SetCsmShadowSourceAngle:
+            command.type = RuntimeCommandType::SetCsmShadowSourceAngle;
+            command.floatValue = action.floatValue;
+            break;
+        case UiActionType::SetCsmShadowFiltering:
+            command.type = RuntimeCommandType::SetCsmShadowFiltering;
+            command.intValue = action.intValue;
+            break;
         case UiActionType::SaveCsmSettingsToScene:
             command.type = RuntimeCommandType::SaveCsmSettingsToScene;
             break;

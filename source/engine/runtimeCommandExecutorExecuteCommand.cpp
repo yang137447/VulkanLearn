@@ -1334,6 +1334,40 @@ void RuntimeCommandExecutor::ExecuteCommand(
         }
         break;
     }
+    case RuntimeCommandType::SetCsmShadowSourceAngle:
+    {
+        std::string message;
+        if (renderSystem.SetCsmShadowSourceAngle(
+                command.floatValue,
+                message))
+        {
+            diagnostics.ReportInfo(message);
+        }
+        else
+        {
+            diagnostics.ReportWarning(message);
+        }
+        break;
+    }
+    case RuntimeCommandType::SetCsmShadowFiltering:
+    {
+        std::string message;
+        const VL::CsmShadowFiltering filtering =
+            command.intValue != 0
+                ? VL::CsmShadowFiltering::Pcss
+                : VL::CsmShadowFiltering::Pcf;
+        if (renderSystem.SetCsmShadowFiltering(
+                filtering,
+                message))
+        {
+            diagnostics.ReportInfo(message);
+        }
+        else
+        {
+            diagnostics.ReportWarning(message);
+        }
+        break;
+    }
     case RuntimeCommandType::SaveCsmSettingsToScene:
         ApplySaveCsmSettingsToScene(
             renderSystem,

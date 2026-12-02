@@ -62,6 +62,7 @@ void main()
     DeferredLightingResult lighting = ShadeDeferredSurfaceDetailed(
         surface,
         shadowMap,
+        shadowMapRaw,
         localShadowMap);
     vec4 finalColor = vec4(lighting.finalColor, surface.opacity);
     // 自发光 decal 在直接/间接光之后附加，不能被 CSM/局部阴影或 IBL 调制。

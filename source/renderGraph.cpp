@@ -113,6 +113,12 @@ void Renderpass::SetupDescriptors(
             const RenderResource* resource = nullptr;
             if (inputDescriptor.source == "worldTexture")
             {
+                if (inputDescriptor.rawDepth)
+                {
+                    throw std::runtime_error(
+                        "RenderGraph pass raw-depth input must reference a graph depth resource: " +
+                        name + ":" + inputResource);
+                }
                 if (descriptorContext.resourceCache == nullptr)
                 {
                     throw std::runtime_error(
@@ -165,10 +171,22 @@ void Renderpass::SetupDescriptors(
             }
 
             vk::DescriptorImageInfo imageInfo = vk::DescriptorImageInfo();
+            vk::Sampler selectedSampler = resource->sampler;
+            if (inputDescriptor.rawDepth)
+            {
+                if (!CommonFunction::IsDepthFormat(resource->format) ||
+                    !resource->rawSampler)
+                {
+                    throw std::runtime_error(
+                        "RenderGraph pass requested raw depth sampling for a non-depth resource: " +
+                        name + ":" + inputResource);
+                }
+                selectedSampler = resource->rawSampler;
+            }
             imageInfo
                 .setImageLayout(imageLayout)
                 .setImageView(resource->GetShaderDescriptorView())
-                .setSampler(resource->sampler);
+                .setSampler(selectedSampler);
             if (inputDescriptor.binding >= inputDescriptorImageInfos[imageIndex].size())
             {
                 inputDescriptorImageInfos[imageIndex].resize(inputDescriptor.binding + 1);

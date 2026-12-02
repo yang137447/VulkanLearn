@@ -3,6 +3,9 @@
 
 #include "../common/commonUbo.glsl"
 layout(set = 3, binding = 9) uniform sampler2DArrayShadow shadowMap;
+// PCSS blocker search 读取同一张 shadowMap 的未比较深度。renderGraph 的
+// deferredLighting input 以 depthSampling: raw 绑定到 17。
+layout(set = 3, binding = 17) uniform sampler2DArray shadowMapRaw;
 // 局部光阴影图集（点光八面体 / 聚光透视）。由 renderGraph 的 deferredLighting
 // input 显式绑定到 binding 15；采样公式见 common/localShadowSampling.glsl。
 layout(set = 3, binding = 15) uniform sampler2DArrayShadow localShadowMap;
@@ -87,6 +90,7 @@ void ResolveDeferredLightingComposition(
 DeferredLightingResult ShadeDefaultLitDeferredSurfaceDetailed(
     in MaterialSurface surface,
     in sampler2DArrayShadow inputShadowMap,
+    in sampler2DArray inputShadowMapRaw,
     in sampler2DArrayShadow inputLocalShadowMap)
 {
     DeferredLightingResult result =
@@ -106,6 +110,7 @@ DeferredLightingResult ShadeDefaultLitDeferredSurfaceDetailed(
     int cascadeIndex = 0;
     result.shadow = CalculateCsmShadow(
         inputShadowMap,
+        inputShadowMapRaw,
         surface.worldPosition,
         surface.worldNormal,
         cascadeIndex);
@@ -145,6 +150,7 @@ DeferredLightingResult ShadeUnlitDeferredSurfaceDetailed(
 DeferredLightingResult ShadeDeferredSurfaceDetailed(
     in MaterialSurface surface,
     in sampler2DArrayShadow inputShadowMap,
+    in sampler2DArray inputShadowMapRaw,
     in sampler2DArrayShadow inputLocalShadowMap)
 {
     switch (surface.shadingModel)
@@ -158,6 +164,7 @@ DeferredLightingResult ShadeDeferredSurfaceDetailed(
             return ShadeDefaultLitDeferredSurfaceDetailed(
                 surface,
                 inputShadowMap,
+                inputShadowMapRaw,
                 inputLocalShadowMap);
     }
 }
@@ -165,11 +172,13 @@ DeferredLightingResult ShadeDeferredSurfaceDetailed(
 vec3 ShadeDeferredSurface(
     in MaterialSurface surface,
     in sampler2DArrayShadow inputShadowMap,
+    in sampler2DArray inputShadowMapRaw,
     in sampler2DArrayShadow inputLocalShadowMap)
 {
     return ShadeDeferredSurfaceDetailed(
         surface,
         inputShadowMap,
+        inputShadowMapRaw,
         inputLocalShadowMap).finalColor;
 }
 

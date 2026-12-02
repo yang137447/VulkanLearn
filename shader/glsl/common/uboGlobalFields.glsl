@@ -41,4 +41,8 @@ vec4 fogParams2;
 // 保留：后续再加时间/风扰动时使用。
 vec4 fogParams3;
 
+// CSM PCSS：x = tan(sourceAngle / 2)，y = blocker search 半径（texel），
+// z 保留，w = 1 表示启用。放在末尾以保持既有字段偏移不变。
+vec4 shadowFilteringParameters;
+
 #endif

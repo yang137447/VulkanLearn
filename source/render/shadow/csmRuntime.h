@@ -85,6 +85,10 @@ public:
     bool SetShadowBias(float value, std::string& outMessage);
     bool SetShadowSlopeBias(float value, std::string& outMessage);
     bool SetShadowCascadeBiasDistribution(float value, std::string& outMessage);
+    bool SetShadowSourceAngle(float value, std::string& outMessage);
+    bool SetShadowFiltering(
+        CsmShadowFiltering filtering,
+        std::string& outMessage);
 
     const CsmSettings& GetFrameSettings() const noexcept
     {

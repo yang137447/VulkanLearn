@@ -85,6 +85,8 @@ UiSectionMask SectionsForUiAction(UiActionType type)
     case UiActionType::SetCsmShadowBias:
     case UiActionType::SetCsmShadowSlopeBias:
     case UiActionType::SetCsmShadowCascadeBiasDistribution:
+    case UiActionType::SetCsmShadowSourceAngle:
+    case UiActionType::SetCsmShadowFiltering:
     case UiActionType::SaveCsmSettingsToScene:
     case UiActionType::SetEnvironmentIntensity:
     case UiActionType::SetSunIntensity:
