@@ -63,6 +63,8 @@ struct HairMaterialInputs
 
 struct ClothMaterialInputs
 {
+    vec3 fuzzColor;
+    float weight;
     vec3 sheenColor;
     float sheenRoughness;
     // Ashikhmin 2000 forward closures use a scalar dielectric F0 and an
@@ -187,6 +189,8 @@ MaterialInputs CreateDefaultMaterialInputs()
     inputs.modelInputs.subsurfaceProfile.transmissionWeight = 0.0;
     inputs.modelInputs.hair.backlit = 0.0;
     inputs.modelInputs.hair.absorption = vec3(1.0);
+    inputs.modelInputs.cloth.fuzzColor = vec3(0.0);
+    inputs.modelInputs.cloth.weight = 0.0;
     inputs.modelInputs.cloth.sheenColor = vec3(0.0);
     inputs.modelInputs.cloth.sheenRoughness = 0.5;
     inputs.modelInputs.cloth.f0 = 0.05;

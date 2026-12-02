@@ -142,6 +142,9 @@ def write_cloth_variant_assets() -> None:
                 "name": f"3d66 dress - {variant_id}",
                 "type": "mesh",
                 "modelDataPath": DRESS_FBX,
+                "importOptions": {
+                    "applyNodeTransforms": True,
+                },
                 "materialSlots": [
                     {
                         "name": slot_name,

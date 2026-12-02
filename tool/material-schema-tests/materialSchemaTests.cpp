@@ -14,6 +14,7 @@
 #include "material/materialDescriptorSchema.h"
 #include "material/loader/materialInstanceResolver.h"
 #include "material/validation/materialAssetValidator.h"
+#include "materialInstanceValidator.h"
 
 namespace
 {
@@ -468,6 +469,52 @@ TEST(MaterialSchema, TerrainMaterialDeclaresLegacyAndLayerVTBindings)
 TEST(MaterialSchema, ParameterMetadataValidation)
 {
     TestParameterMetadataValidation();
+}
+
+TEST(MaterialSchema, Ue4ClothRequiresAnExclusiveForwardClosure)
+{
+    auto material = BuildMaterialDefinition();
+    material["shadingModel"] = "Cloth";
+    material["renderStates"]["renderMode"] = "ForwardOpaque";
+    const char* path = "shader/glsl/M_schemaTest.json";
+    EXPECT_THROW(MaterialAssetValidator::ValidateDefinition(material, path), std::runtime_error);
+    material["macros"]["VL_CLOTH_UE4"] = 1;
+    EXPECT_NO_THROW(MaterialAssetValidator::ValidateDefinition(material, path));
+    material["macros"]["VL_CLOTH_ASHIKHMIN"] = 1;
+    EXPECT_THROW(MaterialAssetValidator::ValidateDefinition(material, path), std::runtime_error);
+    material["macros"].erase("VL_CLOTH_ASHIKHMIN");
+
+    nlohmann::json instance{
+        {"type", "materialInstance"}, {"name", "MI_schemaTest"}, {"material", path}};
+    EXPECT_NO_THROW(MaterialAssetValidator::ValidateInstanceOverrides(material, instance, path));
+    instance["renderStateOverrides"]["renderMode"] = "TransparentAlphaBlend";
+    EXPECT_THROW(MaterialAssetValidator::ValidateInstanceOverrides(material, instance, path),
+                 std::runtime_error);
+    instance.erase("renderStateOverrides");
+    instance["macros"]["VL_CLOTH_UE4"] = 0;
+    EXPECT_THROW(MaterialAssetValidator::ValidateInstanceOverrides(material, instance, path),
+                 std::runtime_error);
+}
+
+TEST(MaterialSchema, Ue4ClothRuntimeUsesItsOwnParameters)
+{
+    const char* path = "shader/glsl/M_clothUe4.json";
+    std::ifstream stream(std::string(VL_SOURCE_ROOT) + "/" + path);
+    ASSERT_TRUE(stream.good());
+    nlohmann::json definition;
+    stream >> definition;
+    const auto resolved = MaterialInstanceResolver::ResolveWithDefinition(
+        "MI_cloth_probe.json", {{"type", "materialInstance"}, {"material", path}},
+        definition);
+    auto effective = resolved.effectiveMaterialInstanceJson;
+    const auto buildPlan = [&]
+    {
+        return MaterialInstanceValidator::BuildLoadPlan(
+            "MI_cloth_probe.json", {}, effective, path, definition, false, false);
+    };
+    EXPECT_NO_THROW(buildPlan());
+    effective["parameters"]["u_cloth"] = 1.5;
+    EXPECT_THROW(buildPlan(), std::runtime_error);
 }
 
 TEST(MaterialSchema, OfflineModelIdentityIsExplicit)

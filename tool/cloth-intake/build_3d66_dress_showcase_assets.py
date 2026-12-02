@@ -207,6 +207,11 @@ def main() -> int:
         "modelDataPath": (
             "Maps/SC_cloth_showcase/Source/Models/SM_cloth_3d66Dress.fbx"
         ),
+        "importOptions": {
+            # 这套 FBX 的顶点已经是 Y-up（局部高度沿 +Y），node 上的 -90°X
+            # 是 3d66 导出残留；烘焙它会把宽檐帽长裙放倒。
+            "applyNodeTransforms": False,
+        },
         "materialSlots": [
             {
                 "name": f"m{index:02d}",

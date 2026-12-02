@@ -37,6 +37,10 @@ struct MeshMaterialSlot
 struct MeshImportOptions
 {
     bool generateSmoothNormals = false;
+    // 静态 SM 源文件若把换轴/装配放在 FBX node hierarchy 中，普通网格导入
+    // 默认只读 mesh 局部顶点会丢失这些变换。显式开启后把累积 node transform
+    // 烘进 position/normal/tangent；默认关闭以保持既有资产行为。
+    bool applyNodeTransforms = false;
     std::vector<std::string> includedSectionNames;
 };
 

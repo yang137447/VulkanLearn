@@ -18,7 +18,7 @@ ID 与 flag 表来自 `shader/glsl/common/shadingModel.glsl` 与 `source/materia
 两个必须写明的状态差异：
 
 - **已实现（有 evaluator 消费）**：`Unlit`(0)、`DefaultLit`(1)；
-  `Cloth`(8) 另有 **forward-only** 的 Ashikhmin 2000 求值器，不消费 GBuffer。
+  `Cloth`(8) 另有 **forward-only** 的 Ashikhmin 2000 和 UE 4.27 经典 Cloth 求值器，不消费 GBuffer。
 - **保留但无消费者**：`Subsurface`(2)、`PreintegratedSkin`(3)、`ClearCoat`(4)、`SubsurfaceProfile`(5)、
   `TwoSidedFoliage`(6)、`Hair`(7)、`Eye`(9) 的编码/解码分支**全部还在**，
   但 2026-09-12 的旧实现清理删掉了它们的 evaluator（见 `plan/rendering/archive/README.md`）。
@@ -102,7 +102,7 @@ high 4 bits = SelectiveOutputMask     (DecodeGBufferFlags,        gbufferCodec.g
 | 5 | `SubsurfaceProfile` | ✅ | 分支保留，无 evaluator |
 | 6 | `TwoSidedFoliage` | ✅ | 分支保留，无 evaluator |
 | 7 | `Hair` | ✅ | 分支保留，无 evaluator |
-| 8 | `Cloth` | ✅ | **forward-only Ashikhmin 2000 求值器**；不进入 deferred |
+| 8 | `Cloth` | ✅ | **forward-only Ashikhmin 2000 / UE 4.27 经典 Cloth**；不进入 deferred |
 | 9 | `Eye` | ✅ | 分支保留，无 evaluator |
 | 10 | `SingleLayerWater` | ❌ 槽位保留 | 未实现 |
 | 11 | `ThinTranslucent` | ✅ | 输出壳为编译期 `#error` |
@@ -212,10 +212,10 @@ Forward-only 模型不分配 GBuffer 附件，也不做 GBuffer `customData` 编
 
 ## 7. 通道预算：Cloth 双闭包（历史定案）
 
-**2026-11-15 运行时更新**：`Cloth`(8) 当前是 forward-only Ashikhmin 2000
-（Satin / Velvet / Slanted Velvet），不编码 GBuffer，也不进入 deferred。下面的
+`Cloth`(8) 的 Ashikhmin 2000（Satin / Velvet / Slanted Velvet）和 UE 4.27 经典 Cloth
+均为 forward-only，不编码 GBuffer，也不进入 deferred。下面的
 2026-09-16 双闭包通道预算是历史方案，不是当前 Cloth 的分配事实；当前运行时契约见
-[cloth-ashikhmin-runtime](cloth-ashikhmin-runtime.md)。
+[cloth-ashikhmin-runtime](cloth-ashikhmin-runtime.md) 和 [cloth-ue4-runtime](cloth-ue4-runtime.md)。
 
 **定案**：`Cloth` = **8**（A 臂：Estévez 完整模型 —— Charlie 分布 + 式(3) 的 G + 式(4) 软化 + §5 分层，**`F` 取 1**；**对照臂**）；
 `ClothFiber` = **13**（B 臂：Sadeghi et al. 2013 microcylinder，**生产臂**，VulkanLearn 本地扩展）。

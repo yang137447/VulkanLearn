@@ -17,8 +17,10 @@
 运行时保留解析 `p(h)`；`g(k)`、`R0(k)`、`R1(k)` 与 `eta/c0/c1` 来自离线同口径的
 LUT。直接光按闭包求 `p`、查 `g/P/R`、算一次 Schlick Fresnel；Velvet 与 Slanted
 Velvet 使用 15° 相关遮蔽。间接光只做常值/低频环境近似：
-`Lbar = EvaluateIrradianceSH(N) / PI`，镜面项为 `Lbar * R(N)`，漫反射剩余项为
-`Lbar * rhoD * (1 - R(N))`；没有套 GGX split-sum 环境预滤波。
+`Lbar = EvaluateIrradianceSH(N) / PI`，镜面项为 `Lbar * R(V) * sheenColor`，
+漫反射剩余项为 `Lbar * rhoD * max(1 - R(V), 0)`。`V` 与直接光共用布料局部坐标：
+Velvet 按 `NoV` 查表，Satin 和 Slanted Velvet 同时使用观察方位角。观察方向不在
+着色法线的上半球时环境项为零；没有套 GGX split-sum 环境预滤波。
 
 ## Forward-only 路由
 

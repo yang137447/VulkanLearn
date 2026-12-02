@@ -640,6 +640,17 @@ namespace
             }
             importOptions.generateSmoothNormals = optionsJson["generateSmoothNormals"].get<bool>();
         }
+        if (optionsJson.contains("applyNodeTransforms"))
+        {
+            if (!optionsJson["applyNodeTransforms"].is_boolean())
+            {
+                throw std::runtime_error(
+                    "Mesh asset importOptions.applyNodeTransforms must be a boolean: " +
+                    std::string(meshAssetPath) + " model=" + std::string(modelDataPath));
+            }
+            importOptions.applyNodeTransforms =
+                optionsJson["applyNodeTransforms"].get<bool>();
+        }
         if (optionsJson.contains("includedSectionNames"))
         {
             if (!optionsJson["includedSectionNames"].is_array() ||

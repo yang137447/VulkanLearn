@@ -1318,3 +1318,26 @@ Cloth 总览 `/rendering/materials/shading-models/cloth-sheen/` 保留案例入�
 - runtime 截图运行仍复现 `vkDestroyDescriptorPool` 的在途引用生命周期校验错误，
   包括 Satin、斜绒和原始 Velvet 预览的运行日志。既有会话中已观察到该错误；
   此轮仅建立外观对照，未修复该问题，不能据此宣布 Vulkan 全路径验收通过。
+
+## Neubelt & Pettineo 2013：The Order Cloth Fig. 6
+
+- 用 VL 离线场景 `SC_paper_case_neubelt_pettineo_2013_fig6` 对照 GGX 与作者式(22)–(23)。
+  左右球共用网格、`alpha=0.5`、RGB `F0=0.04`、线性漫反射 `(0.14, 0.11, 0.18)`、
+  单方向光 5000 lux 和 EV100 10。机位、灯位和材质预设是本地选择，不是原图元数据。
+- 归一化的分布对照验证 GGX 的正视峰、Velvet 的掠射增强和非零正视偏置。
+  实际直射球图验证较弱的 Velvet 正面高光；不把 NDF 单独的曲线峰值当作完整球面的亮度预测。
+  白炉检查覆盖当前预设的四个观察倾角，不证明式(23)在所有参数下的能量守恒。
+- 1280×720 / 16 spp / 0 bounces，导出
+  `Generated/OfflineRenderer/SC_paper_case_neubelt_pettineo_2013_fig6-c3cf2de01dda-16/`，
+  `verify_vl_export.py` 通过。此范围不含 Fig. 6 的环境光球、UE Cloth 或运行时升级。
+
+## UE 4.27.2：经典 Cloth 直射对照
+
+- 以 UE 4.27.2 `ShadingModels.ush` 的桌面 `ClothBxDF` 与 `BRDF.ush` 为基准。
+  `SC_paper_case_unreal_engine_4_27_cloth` 从左到右是 The Order Velvet、
+  UE4 `Cloth=0`、UE4 `Cloth=1`；`roughness²=0.5` 与作者 `alpha=0.5` 对齐，
+  三球共用网格、线性色、5000 lux 方向光及 EV100 10。
+- 三项回归锁定端点与权重插值、无镜面时 Lambert 不变、等宽度下 UE4 与 The Order
+  仍有不同正面响应。1280×720 / 16 spp / 0 bounces 的导出
+  `Generated/OfflineRenderer/SC_paper_case_unreal_engine_4_27_cloth-b570d8401db6-16/`
+  通过 `verify_vl_export.py`。不包含 UE IBL、有限灯光工程近似或 GPU 实时晋升。

@@ -39,6 +39,11 @@ ozz SkeletonBuilder 的输出顺序逐项与导入的深度优先索引核对。
 
 需要三角形、法线和 UV0。复用现有 `MikkTSpaceMeshGenerator` 及其源顶点映射，
 在角点展开后同步复制完整权重；随后才翻转三角形绕序适配当前 Vulkan CW。
+生成器在角点展开后按“源顶点 + position/normal/color/UV0/UV1/tangent 逐位相等”
+把角点合并成共享顶点并重建索引；`sourceVertices` 与 `vertices` 同长且逐项指向
+合并前的源顶点，因此权重复制、绑定残差和绑定包围盒都只按合并后的顶点计算。
+静态网格导入（`AssimpSourceAdapter`）使用同一合并规则，并在 Assimp 侧额外启用
+`aiProcess_JoinIdenticalVertices`；两条路径都不得把“展开角点数”当作顶点数。
 保留源颜色/UV0/可选 UV1，不复制 UV0 伪造 UV1，不额外翻 V。
 
 按 section 校验 `restModel * inverseBind == meshToModel`，

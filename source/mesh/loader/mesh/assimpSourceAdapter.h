@@ -1,6 +1,7 @@
 #pragma once
 
 #include <string>
+#include <assimp/matrix4x4.h>
 #include "../../meshAssetTypes.h"
 
 struct aiMesh;
@@ -24,6 +25,11 @@ private:
         aiNode* node,
         const aiScene* scene,
         const MeshImportOptions& importOptions,
+        const aiMatrix4x4& parentTransform,
         ModelResource& outModelResource) const;
-    MeshSection ProcessMesh(aiMesh* mesh, const aiScene* scene) const;
+    MeshSection ProcessMesh(
+        aiMesh* mesh,
+        const aiScene* scene,
+        const aiMatrix4x4& transform,
+        bool applyTransform) const;
 };

@@ -49,8 +49,8 @@ The root `vl_offline_core_tests` and `vl_offline_adapter_tests` /
 checks live under `tool/validation/offline/`; they are external validation
 scripts, not engine runtime-test flags. Supported inputs remain bounded to
 static meshes, explicit no-environment scenes,
-Lambert/ClothSheen/ClothFiber/AshikhminVelvet/AshikhminSatin/AshikhminSlantedVelvet
-configurations, one active directional, spot or one-sided square area light, and the
+Lambert, ClothSheen, ClothFiber, the three Ashikhmin closures, TheOrderVelvet,
+TheOrderGgx and Ue4Cloth configurations, one active directional, spot or one-sided square area light, and the
 documented texture/groom formats. Unsupported features fail preflight rather
 than silently falling back to DefaultLit. Large-texture synchronous preflight
 latency and cross-GPU/driver behavior are not yet characterized.
@@ -111,6 +111,40 @@ can exceed unit reflectance for f0=1, as the paper warns; do not clamp `R` or
 silently replace its distribution to make that case pass a white furnace.
 Degenerate UVs fail preflight and sessions own immutable material tables.
 Offline Slanted Velvet supports optional `baseColorMap` and linear `normalMap`.
+
+## The Order Cloth
+
+`TheOrderVelvet` evaluates Neubelt and Pettineo 2013 Eq. (22)–(23): the
+normalized inverted Gaussian with amplitude 4 and a nonzero normal-incidence
+offset, the empirical grazing denominator without Smith masking, and the
+Schlick-weighted diffuse term. `TheOrderGgx` keeps the same Fresnel and diffuse
+terms but substitutes GGX with separable Smith masking as a local control.
+Both are offline-only. They accept `u_alpha` in `[0.02,1]` and constant linear
+RGB `u_baseColor` and `u_f0` in `[0,1]`; they do not support texture inputs.
+
+`SC_paper_case_neubelt_pettineo_2013_fig6` places GGX on the left and Velvet on
+the right. The scene shares imported geometry, material colors, alpha, camera,
+exposure and directional light; its chosen settings are not recovered paper
+metadata. The offline closures do not implement the paper's environment
+probe correction, UE Cloth, or direction-dependent pile.
+
+## UE4 Cloth
+
+`Ue4Cloth` reproduces the analytic desktop UE 4.27.2 `ClothBxDF` for delta
+light directions. The base lobe uses GGX with approximate joint Smith; the
+fuzz lobe uses `D_InvGGX` and `Vis_Cloth`. The lobes share perceptual
+roughness (`a2 = roughness^4`) and use UE4's Schlick variant with separate
+linear RGB `u_f0` and `u_fuzzColor`. `u_cloth` interpolates between the two
+specular results and leaves Lambert diffuse unchanged.
+
+The offline material accepts `u_roughness` in `[0.02,1]` and the cloth weight
+and linear color channels in `[0,1]`. It does not consume textures, UE GBuffer
+packing, mobile switches, UE-specific finite-light approximations, or UE IBL.
+VL's offline integrator can integrate the analytic lobe over a finite area
+emitter without reproducing UE's approximations for it. The three spheres in
+`SC_paper_case_unreal_engine_4_27_cloth` compare The Order Velvet with the
+UE4 `Cloth=0` and `Cloth=1` endpoints using the same authoring colors and
+matched microfacet width.
 
 ## Cloth showcase adapter coverage
 

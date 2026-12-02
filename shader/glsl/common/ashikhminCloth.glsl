@@ -110,6 +110,20 @@ vec4 AshikhminClothConstants()
 #endif
 }
 
+vec3 AshikhminClothLocalDirection(in AshikhminClothFrame frame, in vec3 direction)
+{
+    return vec3(dot(direction, frame.x), dot(direction, frame.y), dot(direction, frame.n));
+}
+
+float AshikhminClothLutAzimuth(in float axisX, in float axisY)
+{
+    if (axisX == 0.0)
+    {
+        return axisY == 0.0 ? 0.0 : PI * 0.5;
+    }
+    return atan(axisY, axisX);
+}
+
 vec2 AshikhminClothLutUv(in vec3 localDirection)
 {
     float mu = clamp(localDirection.z, 0.0, 1.0) * 63.0;
@@ -117,7 +131,7 @@ vec2 AshikhminClothLutUv(in vec3 localDirection)
     return vec2((mu + 0.5) / VL_CLOTH_LUT_SIZE, 0.5 / VL_CLOTH_LUT_SIZE);
 #elif defined(VL_CLOTH_CLOSURE_SATIN)
     float phi = clamp(
-        atan(abs(localDirection.y), abs(localDirection.x)) / (PI * 0.5),
+        AshikhminClothLutAzimuth(abs(localDirection.x), abs(localDirection.y)) / (PI * 0.5),
         0.0,
         1.0) * 63.0;
     return vec2(
@@ -125,7 +139,7 @@ vec2 AshikhminClothLutUv(in vec3 localDirection)
         (mu + 0.5) / VL_CLOTH_LUT_SIZE);
 #else
     float phi = clamp(
-        atan(abs(localDirection.y), localDirection.x) / PI,
+        AshikhminClothLutAzimuth(localDirection.x, abs(localDirection.y)) / PI,
         0.0,
         1.0) * 63.0;
     return vec2(
@@ -199,10 +213,7 @@ vec3 EvaluateAshikhminClothLight(
     }
 
     vec3 halfVector = normalize(view + lightDirection);
-    vec3 localH = vec3(
-        dot(halfVector, frame.x),
-        dot(halfVector, frame.y),
-        dot(halfVector, frame.n));
+    vec3 localH = AshikhminClothLocalDirection(frame, halfVector);
     float density = AshikhminClothDensity(localH);
     // p(h)=0 only removes the specular lobe. The diffuse term is the
     // remaining directional energy and stays alive, matching
@@ -210,14 +221,8 @@ vec3 EvaluateAshikhminClothLight(
     // used to kill diffuse as well, which painted black stripes on every fold
     // whose half vector fell outside the slanted-velvet lobe.
 
-    vec3 localV = vec3(
-        dot(view, frame.x),
-        dot(view, frame.y),
-        dot(view, frame.n));
-    vec3 localL = vec3(
-        dot(lightDirection, frame.x),
-        dot(lightDirection, frame.y),
-        dot(lightDirection, frame.n));
+    vec3 localV = AshikhminClothLocalDirection(frame, view);
+    vec3 localL = AshikhminClothLocalDirection(frame, lightDirection);
     vec4 constants = AshikhminClothConstants();
     float eta = constants.x;
     float gV = max(AshikhminClothLookupG(localV), 1.0e-6);
@@ -247,7 +252,6 @@ vec3 EvaluateAshikhminClothLight(
 }
 
 vec3 EvaluateAshikhminClothIndirect(
-    in vec3 normal,
     in vec3 view,
     in AshikhminClothFrame frame,
     in vec3 diffuseColor,
@@ -257,11 +261,15 @@ vec3 EvaluateAshikhminClothIndirect(
     out vec3 outDiffuse,
     out vec3 outSpecular)
 {
-    vec3 localNormal = vec3(
-        dot(normal, frame.x),
-        dot(normal, frame.y),
-        dot(normal, frame.n));
-    float reflectance = AshikhminClothLookupR(localNormal, f0);
+    vec3 localV = AshikhminClothLocalDirection(frame, view);
+    if (localV.z <= 0.0)
+    {
+        outSpecular = vec3(0.0);
+        outDiffuse = vec3(0.0);
+        return vec3(0.0);
+    }
+
+    float reflectance = AshikhminClothLookupR(localV, f0);
     outSpecular = averageRadiance * reflectance * specularTint;
     outDiffuse = averageRadiance * diffuseColor * max(1.0 - reflectance, 0.0);
     return outDiffuse + outSpecular;

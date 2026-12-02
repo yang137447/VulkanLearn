@@ -45,6 +45,15 @@ The runtime derives the internal per-cascade receiver bias:
 `pow((i + 1) / cascadeCount, exponent)` across the dynamic shadow distance.
 Larger values concentrate more shadow-map resolution near the camera.
 
+Splits are measured from the camera, so a scene whose subject is far away
+(for example the cloth showcase camera at z = 3600 viewing a 750 cm deep
+stage) puts every caster into the last cascade while the near cascades stay
+empty: one 2048² layer then has to cover the whole subject with the worst
+texel density. Authoring rule for those scenes: set
+`dynamicShadowDistance` close to the camera-to-subject distance plus the
+subject depth (the cloth showcase uses 4200) and keep
+`dynamicShadowCascades` at 1, instead of the 6000/4 default.
+
 - `WorldBuilder` parses and validates the primary directional light's shadow
   settings; `RenderSystem` consumes the prepared World settings and does not
   read scene JSON directly.

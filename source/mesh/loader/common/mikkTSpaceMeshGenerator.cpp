@@ -2,6 +2,10 @@
 
 #include "mikktspace.h"
 
+#include <algorithm>
+#include <cstdint>
+#include <cstring>
+
 namespace
 {
     struct MikkUserData
@@ -82,6 +86,159 @@ namespace
             (*userData->outputSourceVertexIndices)[outputIndex] = sourceVertexIndex;
         }
     }
+
+    // MikkTSpace 按三角形角点写切线，生成的数组天然是 3 顶点/三角形。直接把它
+    // 当成网格使用会让索引退化成恒等序列：顶点缓冲膨胀到 3×，且顶点着色器
+    // 无法复用任何相邻三角形共享的顶点。这里按“源顶点 + 全部属性位”做精确
+    // 合并（属性来自同一份源数据，逐位相等即可），重建共享索引。
+    uint64_t HashVertexBytes(const Vertex& vertex)
+    {
+        uint64_t hash = 1469598103934665603ull;
+        auto mix = [&hash](const void* data, size_t size)
+        {
+            const auto* bytes = static_cast<const unsigned char*>(data);
+            for (size_t i = 0; i < size; ++i)
+            {
+                hash ^= bytes[i];
+                hash *= 1099511628211ull;
+            }
+        };
+        mix(vertex.position.data(), sizeof(float) * 3);
+        mix(vertex.normal.data(), sizeof(float) * 3);
+        mix(vertex.color.data(), sizeof(float) * 4);
+        mix(vertex.texCoord.data(), sizeof(float) * 2);
+        mix(vertex.texCoord1.data(), sizeof(float) * 2);
+        mix(vertex.tangent.data(), sizeof(float) * 4);
+        mix(vertex.speedTreeWindBranch1.data(), sizeof(float) * 4);
+        mix(vertex.speedTreeWindBranch2.data(), sizeof(float) * 4);
+        return hash;
+    }
+
+    bool SameVertex(const Vertex& left, const Vertex& right)
+    {
+        auto same = [](const void* leftData, const void* rightData, size_t size)
+        {
+            return std::memcmp(leftData, rightData, size) == 0;
+        };
+        return same(left.position.data(), right.position.data(),
+                    sizeof(float) * 3) &&
+            same(left.normal.data(), right.normal.data(),
+                 sizeof(float) * 3) &&
+            same(left.color.data(), right.color.data(),
+                 sizeof(float) * 4) &&
+            same(left.texCoord.data(), right.texCoord.data(),
+                 sizeof(float) * 2) &&
+            same(left.texCoord1.data(), right.texCoord1.data(),
+                 sizeof(float) * 2) &&
+            same(left.tangent.data(), right.tangent.data(),
+                 sizeof(float) * 4) &&
+            same(left.speedTreeWindBranch1.data(),
+                 right.speedTreeWindBranch1.data(), sizeof(float) * 4) &&
+            same(left.speedTreeWindBranch2.data(),
+                 right.speedTreeWindBranch2.data(), sizeof(float) * 4);
+    }
+
+    struct CornerRef
+    {
+        uint64_t hash = 0;
+        uint32_t sourceVertexIndex = 0;
+        uint32_t corner = 0;
+    };
+
+    void CompactGeneratedVertices(
+        const std::vector<Vertex>& generatedVertices,
+        const std::vector<uint32_t>& generatedSourceVertexIndices,
+        std::vector<Vertex>& vertices,
+        std::vector<uint32_t>& indices,
+        std::vector<uint32_t>* outputSourceVertexIndices)
+    {
+        const bool hasSourceIndices = !generatedSourceVertexIndices.empty();
+        std::vector<CornerRef> refs(generatedVertices.size());
+        for (size_t corner = 0; corner < generatedVertices.size(); ++corner)
+        {
+            refs[corner].hash = HashVertexBytes(generatedVertices[corner]);
+            refs[corner].sourceVertexIndex =
+                hasSourceIndices ? generatedSourceVertexIndices[corner] : 0u;
+            refs[corner].corner = static_cast<uint32_t>(corner);
+        }
+        // 排序把相同 (hash, source vertex) 的角点聚在一起；随后逐字节比较，
+        // 只有属性完全相同的角点才共享一个输出顶点。排序而不是哈希表，
+        // 避免在百万级角点上产生百万个容器节点。
+        std::sort(
+            refs.begin(),
+            refs.end(),
+            [](const CornerRef& left, const CornerRef& right)
+            {
+                if (left.hash != right.hash)
+                {
+                    return left.hash < right.hash;
+                }
+                if (left.sourceVertexIndex != right.sourceVertexIndex)
+                {
+                    return left.sourceVertexIndex < right.sourceVertexIndex;
+                }
+                return left.corner < right.corner;
+            });
+
+        std::vector<Vertex> compactVertices;
+        std::vector<uint32_t> compactSourceVertexIndices;
+        std::vector<uint32_t> compactIndices(generatedVertices.size());
+        compactVertices.reserve(generatedVertices.size() / 2 + 1);
+
+        size_t clusterBegin = 0;
+        while (clusterBegin < refs.size())
+        {
+            size_t clusterEnd = clusterBegin + 1;
+            while (clusterEnd < refs.size() &&
+                   refs[clusterEnd].hash == refs[clusterBegin].hash &&
+                   refs[clusterEnd].sourceVertexIndex ==
+                       refs[clusterBegin].sourceVertexIndex)
+            {
+                ++clusterEnd;
+            }
+
+            std::vector<uint32_t> representatives;
+            for (size_t refIndex = clusterBegin;
+                 refIndex < clusterEnd;
+                 ++refIndex)
+            {
+                const Vertex& vertex =
+                    generatedVertices[refs[refIndex].corner];
+                uint32_t index = UINT32_MAX;
+                for (uint32_t candidate : representatives)
+                {
+                    if (SameVertex(
+                            compactVertices[candidate],
+                            vertex))
+                    {
+                        index = candidate;
+                        break;
+                    }
+                }
+                if (index == UINT32_MAX)
+                {
+                    index = static_cast<uint32_t>(compactVertices.size());
+                    compactVertices.push_back(vertex);
+                    if (hasSourceIndices)
+                    {
+                        compactSourceVertexIndices.push_back(
+                            generatedSourceVertexIndices[
+                                refs[refIndex].corner]);
+                    }
+                    representatives.push_back(index);
+                }
+                compactIndices[refs[refIndex].corner] = index;
+            }
+            clusterBegin = clusterEnd;
+        }
+
+        vertices = std::move(compactVertices);
+        indices = std::move(compactIndices);
+        if (outputSourceVertexIndices != nullptr)
+        {
+            *outputSourceVertexIndices = std::move(compactSourceVertexIndices);
+        }
+    }
 }
 
 bool MikkTSpaceMeshGenerator::Generate(
@@ -126,11 +283,11 @@ bool MikkTSpaceMeshGenerator::Generate(
         return false;
     }
 
-    vertices = std::move(generatedVertices);
-    indices = std::move(generatedIndices);
-    if (outputSourceVertexIndices != nullptr)
-    {
-        *outputSourceVertexIndices = std::move(generatedSourceVertexIndices);
-    }
+    CompactGeneratedVertices(
+        generatedVertices,
+        generatedSourceVertexIndices,
+        vertices,
+        indices,
+        outputSourceVertexIndices);
     return true;
 }

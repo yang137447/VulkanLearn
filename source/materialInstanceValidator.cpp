@@ -1,5 +1,6 @@
 #include "materialInstanceValidator.h"
 
+#include <algorithm>
 #include <sstream>
 #include <stdexcept>
 #include <filesystem>
@@ -195,6 +196,27 @@ namespace
 
         const auto& parameters = effectiveMaterialInstanceJson.at("parameters");
         const auto& macros = effectiveMaterialInstanceJson.at("macros");
+        if (macros.contains("VL_CLOTH_UE4"))
+        {
+            const auto isUnitValue = [](const nlohmann::json& value)
+            {
+                return IsFiniteClothValue(value) &&
+                    value.get<double>() >= 0.0 && value.get<double>() <= 1.0;
+            };
+            const auto fuzz = parameters.find("u_fuzzColor");
+            const auto cloth = parameters.find("u_cloth");
+            const auto specular = parameters.find("u_specular");
+            if (fuzz == parameters.end() || !fuzz->is_array() ||
+                fuzz->size() != 4 || !std::all_of(fuzz->begin(), fuzz->end(), isUnitValue) ||
+                (*fuzz)[3] != 1 || cloth == parameters.end() || !isUnitValue(*cloth) ||
+                specular == parameters.end() || !isUnitValue(*specular))
+            {
+                throw std::runtime_error(
+                    "UE4 Cloth requires Fuzz Color RGB, Cloth and Specular within [0, 1], "
+                    "with Fuzz Color alpha fixed to 1: " + std::string(materialInstancePath));
+            }
+            return;
+        }
         const bool ashikhminCloth =
             macros.contains("VL_CLOTH_CLOSURE_SATIN") ||
             macros.contains("VL_CLOTH_CLOSURE_VELVET") ||

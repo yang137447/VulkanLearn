@@ -60,6 +60,9 @@ Offline::SurfaceModel ParseModel(const nlohmann::json& material)
     if (model == "ClothFiber") return Offline::SurfaceModel::ClothFiber;
     if (model == "AshikhminVelvet") return Offline::SurfaceModel::AshikhminVelvet;
     if (model == "AshikhminSatin") return Offline::SurfaceModel::AshikhminSatin;
+    if (model == "TheOrderVelvet") return Offline::SurfaceModel::TheOrderVelvet;
+    if (model == "TheOrderGgx") return Offline::SurfaceModel::TheOrderGgx;
+    if (model == "Ue4Cloth") return Offline::SurfaceModel::Ue4Cloth;
     if (model == "AshikhminSlantedVelvet")
         return Offline::SurfaceModel::AshikhminSlantedVelvet;
     throw std::runtime_error("Unknown offlineModel: " + model);
@@ -146,6 +149,35 @@ void ApplyMaterial(const nlohmann::json& material,
         instance.roughness = FiniteNumber(params.at("u_roughness"), "u_roughness");
         if (instance.roughness <= 0 || instance.roughness > 1)
             throw std::runtime_error("u_roughness must be in (0,1]");
+    }
+    else if (instance.model == Offline::SurfaceModel::Ue4Cloth)
+    {
+        RequireExactKeys(params, {"u_roughness", "u_baseColor", "u_f0", "u_fuzzColor", "u_cloth"},
+                         "UE4 Cloth parameters");
+        instance.roughness = FiniteNumber(params.at("u_roughness"), "u_roughness");
+        instance.clothWeight = FiniteNumber(params.at("u_cloth"), "u_cloth");
+        instance.baseColor = Color(params.at("u_baseColor"), "u_baseColor");
+        instance.specularF0 = Color(params.at("u_f0"), "u_f0");
+        instance.sheenColor = Color(params.at("u_fuzzColor"), "u_fuzzColor");
+        if (instance.roughness < 0.02 || instance.roughness > 1.0 ||
+            instance.clothWeight < 0.0 || instance.clothWeight > 1.0 ||
+            std::max({instance.baseColor.x, instance.baseColor.y, instance.baseColor.z,
+                      instance.specularF0.x, instance.specularF0.y, instance.specularF0.z,
+                      instance.sheenColor.x, instance.sheenColor.y, instance.sheenColor.z}) > 1.0)
+            throw std::runtime_error("Invalid UE4 Cloth parameter range");
+    }
+    else if (instance.model == Offline::SurfaceModel::TheOrderVelvet ||
+             instance.model == Offline::SurfaceModel::TheOrderGgx)
+    {
+        RequireExactKeys(params, {"u_alpha", "u_baseColor", "u_f0"},
+                         "The Order Cloth parameters");
+        instance.roughness = FiniteNumber(params.at("u_alpha"), "u_alpha");
+        instance.baseColor = Color(params.at("u_baseColor"), "u_baseColor");
+        instance.specularF0 = Color(params.at("u_f0"), "u_f0");
+        if (instance.roughness < 0.02 || instance.roughness > 1.0 ||
+            std::max({instance.baseColor.x, instance.baseColor.y, instance.baseColor.z,
+                      instance.specularF0.x, instance.specularF0.y, instance.specularF0.z}) > 1.0)
+            throw std::runtime_error("Invalid The Order Cloth parameter range");
     }
     else if (instance.model == Offline::SurfaceModel::AshikhminVelvet)
     {

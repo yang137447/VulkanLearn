@@ -16,6 +16,24 @@
 
 ## 设计约束与避坑
 
+### [fbx-node-transform-axis-mix] 3d66 同一批 FBX 混用了两套坐标约定
+
+- 适用场景：导入 `Maps/SC_cloth_showcase/Source/Models/*.fbx`，或任何"顶点已换轴、node 上还有换轴矩阵"的资产
+- 失败表现：服装或模特**平躺在地面**（高度沿 -Z），相机只看到一小团；合集场景里可能只有个别资产躺下，
+  单看某一件时容易误判成"全部已修好"
+- 根因：3d66 导出混了两批约定。多数 FBX（`SM_cloth_002..031`）的顶点仍是 Z-up，换轴矩阵挂在 node
+  hierarchy 上，必须 `importOptions.applyNodeTransforms = true` 才能站立；而 `SM_cloth_001` 与
+  `SM_cloth_3d66Dress` 的顶点数据本身已经是 Y-up，node 上的 -90°X 只是导出残留，烘焙后把 +Y 高度
+  转到 -Z，反而放倒
+- 判别方法：应用累积 node 变换后算世界 AABB，站立资产的高度轴必须是 Y（Y 跨度 > Z 跨度）。
+  2026-12-02 对 33 个 FBX 的扫描结果：只有 `SM_cloth_001`（Y 0.196 / Z 0.670）和
+  `SM_cloth_3d66Dress`（Y 0.486 / Z 1.698）满足 Z > Y，其余都是 Y > Z
+- 规避动作：按资产显式写 `applyNodeTransforms`，不要全局统一。这两份写 `false`，其余写 `true`
+  （生成器 `postprocess_3d66_exports.py` 与 `build_3d66_dress_showcase_assets.py` 已按此分支）
+- 证据：修复前后 `SC_cloth_showcase_3d66Dress.json` 与 `SC_cloth_001.json` 截图；合集
+  `SC_cloth_showcase.json` 32 件全部站立的截图见 `artifacts/cloth_overview_fix.bmp`
+- owner / status / last_verified：仓库维护者 / 已确认 / 2026-12-02
+
 ### [rcss-alpha] RmlUi 的 `rgba()` 小数 alpha 会被静默截断为 0
 
 - 适用场景：任何写 `ui/**/*.rcss` 的地方，尤其是半透明底色、描边、遮罩、拖动预览

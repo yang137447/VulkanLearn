@@ -2,6 +2,8 @@
 
 #include <algorithm>
 #include <assimp/Importer.hpp>
+#include <assimp/matrix3x3.h>
+#include <assimp/matrix4x4.h>
 #include <assimp/mesh.h>
 #include <assimp/postprocess.h>
 #include <assimp/scene.h>
@@ -69,7 +71,14 @@ ModelResource AssimpSourceAdapter::ReadSource(
 
     Assimp::Importer importer;
     // Assimp 的 FBX fileScale 负责把厘米等源单位转换到米；显式启用 GlobalScale，避免厘米资产原样进入世界空间。
-    unsigned int postProcessFlags = aiProcess_Triangulate | aiProcess_GlobalScale;
+    // 源模型经常按三角形角点导出顶点（3d66 的服装就是这样：本仓库实测
+    // SM_cloth_001 的 45.6 万个三角形带 100.9 万个顶点，焊接后只剩 23.3 万）。
+    // 不焊接时索引几乎无法复用，顶点着色器按 3 次/三角形执行，阴影和主几何
+    // pass 的顶点开销会被放大到 4 倍以上。JoinIdenticalVertices 只在位置、
+    // 法线、切线、UV 全部相同时合并，不改变可见结果。
+    unsigned int postProcessFlags =
+        aiProcess_Triangulate | aiProcess_GlobalScale |
+        aiProcess_JoinIdenticalVertices;
     if (importOptions.generateSmoothNormals)
     {
         postProcessFlags |= aiProcess_GenSmoothNormals;
@@ -82,7 +91,12 @@ ModelResource AssimpSourceAdapter::ReadSource(
     }
 
     ModelResource modelResource;
-    ProcessNode(scene->mRootNode, scene, importOptions, modelResource);
+    ProcessNode(
+        scene->mRootNode,
+        scene,
+        importOptions,
+        aiMatrix4x4(),
+        modelResource);
 
     // 材质槽必须和实际导入的 section 保持一致；否则被 includedSectionNames
     // 排除的 UCX 碰撞代理仍会参与槽位校验，并可能被错误绑定为可见几何。
@@ -106,8 +120,13 @@ void AssimpSourceAdapter::ProcessNode(
     aiNode* node,
     const aiScene* scene,
     const MeshImportOptions& importOptions,
+    const aiMatrix4x4& parentTransform,
     ModelResource& outModelResource) const
 {
+    const aiMatrix4x4 nodeTransform =
+        importOptions.applyNodeTransforms
+            ? parentTransform * node->mTransformation
+            : aiMatrix4x4();
     // process all the node's meshes (if any)
     for (unsigned int i = 0; i < node->mNumMeshes; i++)
     {
@@ -119,31 +138,66 @@ void AssimpSourceAdapter::ProcessNode(
                 ReadSectionName(mesh, ReadMaterialSlotName(mesh, scene))) !=
                 importOptions.includedSectionNames.end())
         {
-            outModelResource.sections.push_back(ProcessMesh(mesh, scene));
+            outModelResource.sections.push_back(
+                ProcessMesh(
+                    mesh,
+                    scene,
+                    nodeTransform,
+                    importOptions.applyNodeTransforms));
         }
     }
     // then do the same for each of its children
     for (unsigned int i = 0; i < node->mNumChildren; i++)
     {
-        ProcessNode(node->mChildren[i], scene, importOptions, outModelResource);
+        ProcessNode(
+            node->mChildren[i],
+            scene,
+            importOptions,
+            nodeTransform,
+            outModelResource);
     }
 }
 
-MeshSection AssimpSourceAdapter::ProcessMesh(aiMesh* mesh, const aiScene* scene) const
+MeshSection AssimpSourceAdapter::ProcessMesh(
+    aiMesh* mesh,
+    const aiScene* scene,
+    const aiMatrix4x4& transform,
+    bool applyTransform) const
 {
     std::vector<Vertex> vertices;
     std::vector<uint32_t> indices;
     const std::string materialSlotName = ReadMaterialSlotName(mesh, scene);
     const std::string sectionName = ReadSectionName(mesh, materialSlotName);
 
+    aiMatrix3x3 normalMatrix;
+    if (applyTransform)
+    {
+        normalMatrix = aiMatrix3x3(transform);
+        normalMatrix.Inverse();
+        normalMatrix.Transpose();
+    }
+
     // 处理顶点位置、顶点法线、颜色、纹理坐标
     for(uint32_t i = 0; i < mesh->mNumVertices; i++)
     {
         Vertex vertex;
-        vertex.position = Eigen::Vector3f(mesh->mVertices[i].x, mesh->mVertices[i].y, mesh->mVertices[i].z);
+        aiVector3D position = mesh->mVertices[i];
+        if (applyTransform)
+        {
+            position = transform * position;
+        }
+        vertex.position = Eigen::Vector3f(
+            position.x, position.y, position.z);
         if(mesh->mNormals)
         {
-            vertex.normal = Eigen::Vector3f(mesh->mNormals[i].x, mesh->mNormals[i].y, mesh->mNormals[i].z);
+            aiVector3D normal = mesh->mNormals[i];
+            if (applyTransform)
+            {
+                normal = normalMatrix * normal;
+                normal.Normalize();
+            }
+            vertex.normal = Eigen::Vector3f(
+                normal.x, normal.y, normal.z);
         }
         else
         {
@@ -176,8 +230,23 @@ MeshSection AssimpSourceAdapter::ProcessMesh(aiMesh* mesh, const aiScene* scene)
         }
         if(mesh->HasTangentsAndBitangents())
         {
-            const Eigen::Vector3f tangent(mesh->mTangents[i].x, mesh->mTangents[i].y, mesh->mTangents[i].z);
-            const Eigen::Vector3f bitangent(mesh->mBitangents[i].x, mesh->mBitangents[i].y, mesh->mBitangents[i].z);
+            aiVector3D tangentSource = mesh->mTangents[i];
+            aiVector3D bitangentSource = mesh->mBitangents[i];
+            if (applyTransform)
+            {
+                tangentSource = transform * tangentSource;
+                bitangentSource = transform * bitangentSource;
+                tangentSource.Normalize();
+                bitangentSource.Normalize();
+            }
+            const Eigen::Vector3f tangent(
+                tangentSource.x,
+                tangentSource.y,
+                tangentSource.z);
+            const Eigen::Vector3f bitangent(
+                bitangentSource.x,
+                bitangentSource.y,
+                bitangentSource.z);
             const float sign = mesh->mNormals ? ComputeBitangentSign(vertex.normal, tangent, bitangent) : 1.0f;
             vertex.tangent = Eigen::Vector4f(tangent.x(), tangent.y(), tangent.z(), sign);
         }

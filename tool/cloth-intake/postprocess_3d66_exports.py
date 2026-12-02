@@ -440,6 +440,12 @@ def build_mesh_asset(
         "name": f"3d66 cloth {group.group_id}",
         "type": "mesh",
         "modelDataPath": group.fbx_asset_path,
+        "importOptions": {
+            # 3d66 混了两批导出约定：多数 FBX 的顶点还是 Z-up，换轴矩阵挂在
+            # node hierarchy 上，必须烘焙；group 001 的顶点数据本身已是 Y-up，
+            # node 上那个 -90°X 只是导出残留，烘焙会把整套服装放倒。
+            "applyNodeTransforms": group.group_id != "001",
+        },
         "materialSlots": slots,
     }
     mesh_path = showcase_root / "Meshes" / f"SM_cloth_{group.group_id}.json"
@@ -477,7 +483,12 @@ def directional_light(
     rotation: list[float],
     intensity: float,
     color: list[float],
+    dynamic_shadow_distance: float = 6000.0,
+    dynamic_shadow_cascades: int | None = None,
 ) -> dict:
+    shadow = {"dynamicShadowDistance": dynamic_shadow_distance}
+    if dynamic_shadow_cascades is not None:
+        shadow["dynamicShadowCascades"] = dynamic_shadow_cascades
     return {
         "name": name,
         "type": "directionalLight",
@@ -486,18 +497,36 @@ def directional_light(
         "color": color,
         "intensity": intensity,
         "intensityUnit": "lux",
-        "shadow": {"dynamicShadowDistance": 6000.0},
+        "shadow": shadow,
     }
 
 
 def stage_objects() -> list[dict]:
     return [
+        {
+            "name": "ShowcaseFloor",
+            "type": "mesh",
+            "modelPath": (
+                "Maps/SC_cloth_showcase/Meshes/"
+                "SM_cloth_showcase_floor.json"
+            ),
+            "position": [0.0, 0.0, 0.0],
+            "rotation": [0.0, 0.0, 0.0],
+            # 源 OBJ 的地板只覆盖单件展台的 z=[-500,1500]；
+            # 合集按 6 排、300cm 间距铺到 z=±750，因此拉长 Z。
+            "scale": [1.0, 1.0, 2.0],
+        },
         directional_light(
             "KeyLight",
             [-250.0, 520.0, 520.0],
             [-25.0, -5.0, 0.0],
             5000.0,
             [1.0, 0.97, 0.92],
+            # 合集相机在 z=3600 俯拍整排展台：4 级级联 60m 会把全部衣服挤进
+            # 最后一级（cascade0..2 空转），阴影贴图利用率最低而开销最大。
+            # 单级联覆盖 42m 与当前取景一致，2048² 约 2cm/texel。
+            dynamic_shadow_distance=4200.0,
+            dynamic_shadow_cascades=1,
         ),
         directional_light(
             "FillLight",
@@ -682,8 +711,12 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--model-scale",
         type=float,
-        default=100.0,
-        help="scene scale applied to real-world garment FBX meshes (100 = metres to cm)",
+        default=254.0,
+        help=(
+            "scene scale applied to 3d66 garment FBX meshes. The source values "
+            "behave like inch-derived units; 254 restores a ~1.7 m mannequin "
+            "in the centimetre world (100 would leave them at ~0.67 m)."
+        ),
     )
     return parser.parse_args()
 

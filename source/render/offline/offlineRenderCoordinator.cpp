@@ -212,7 +212,8 @@ nlohmann::json OfflineRenderCoordinator::DescribeInput(
         {"profileDigests", assets.modelProfileDigests},
         {"replay", "External source assets at the captured versions are required"},
         {"sampling", "LOD0; CPU model direction kernels; ACES fitted display only"},
-        {"modelImplementation", "VL.Offline.ClothSheen.ClothFiber.Lambert.AshikhminVelvet.AshikhminSatin.AshikhminSlantedVelvet.v4"},
+        {"modelImplementation", "VL.Offline.ClothSheen.ClothFiber.Lambert.AshikhminVelvet."
+            "AshikhminSatin.AshikhminSlantedVelvet.TheOrderVelvet.TheOrderGgx.Ue4Cloth.v6"},
         {"environment", static_cast<int>(snapshot.environment.type)}};
     result["groomAssets"] = nlohmann::json::object();
     for (const auto& [reference, groom] : assets.groomAssets)
