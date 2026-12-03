@@ -12,6 +12,28 @@ namespace VL
 {
 using namespace RenderGraphCompilerDetail;
 
+namespace
+{
+uint32_t ResolveImageExtent(bool fixed, float value, uint32_t windowSize,
+    bool roundUp, uint32_t alignment)
+{
+    const float scaled = fixed ? value : std::max(1.0f, static_cast<float>(windowSize) * value);
+    if (alignment > 1)
+        return static_cast<uint32_t>(std::ceil(scaled / alignment)) * alignment;
+    return static_cast<uint32_t>(!fixed && roundUp ? std::ceil(scaled) : scaled);
+}
+}
+
+uint32_t CompiledRenderGraphResource::ResolveWidth(uint32_t windowWidth) const
+{
+    return ResolveImageExtent(hasFixedWidth, widthValue, windowWidth, roundUpExtent, extentAlignment);
+}
+
+uint32_t CompiledRenderGraphResource::ResolveHeight(uint32_t windowHeight) const
+{
+    return ResolveImageExtent(hasFixedHeight, heightValue, windowHeight, roundUpExtent, extentAlignment);
+}
+
 RuntimeResult<CompiledRenderGraph> RenderGraphCompiler::Compile(const nlohmann::json& renderGraphJson) const
 {
     if (!renderGraphJson.contains("resources") || !renderGraphJson["resources"].is_array())
@@ -162,6 +184,35 @@ RuntimeResult<CompiledRenderGraph> RenderGraphCompiler::Compile(const nlohmann::
         resource.format = format;
         resource.usage = std::move(usageResult.Value());
         resource.isSwapchain = resource.name == "swapChain";
+        if (resourceNode.contains("extentAlignment"))
+        {
+            const auto& alignment = resourceNode["extentAlignment"];
+            const uint64_t value = alignment.is_number_integer() ? alignment.get<uint64_t>() : 0;
+            if (value == 0 || value > 32768 || (value & (value - 1)) != 0)
+                return RuntimeResult<CompiledRenderGraph>::Failure(MakeCompileError(
+                    "RenderGraphCompiler.InvalidResourceSize",
+                    "extentAlignment must be a positive power of two up to 32768.", resource.name));
+            resource.extentAlignment = alignment.get<uint32_t>();
+        }
+        if (resourceNode.contains("mipLevels"))
+        {
+            const auto& mipLevels = resourceNode["mipLevels"];
+            const auto invalidMips = [&resource]()
+            {
+                return RuntimeResult<CompiledRenderGraph>::Failure(MakeCompileError(
+                    "RenderGraphCompiler.InvalidResourceMipLevels",
+                    "mipLevels must be in [1, 32]; multiple levels require a shader-read 2D storage+sampled color texture.",
+                    resource.name));
+            };
+            const uint64_t count = mipLevels.is_number_integer() ? mipLevels.get<uint64_t>() : 0;
+            if (count == 0 || count > 32)
+                return invalidMips();
+            resource.mipLevels = static_cast<uint32_t>(count);
+            if (resource.mipLevels > 1 && (resource.isSwapchain || resource.type != "texture2D" ||
+                IsDepthFormatString(resource.format) || !resource.initializeShaderRead ||
+                !hasUsage(resource, "sampled") || !hasUsage(resource, "storage") || resource.usage.size() != 2))
+                return invalidMips();
+        }
         if (resourceNode.contains("roundUpExtent"))
         {
             if (!resourceNode["roundUpExtent"].is_boolean())
@@ -205,6 +256,7 @@ RuntimeResult<CompiledRenderGraph> RenderGraphCompiler::Compile(const nlohmann::
             source.hasFixedWidth != history.hasFixedWidth ||
             source.hasFixedHeight != history.hasFixedHeight ||
             source.roundUpExtent != history.roundUpExtent ||
+            source.extentAlignment != history.extentAlignment ||
             source.widthValue != history.widthValue || source.heightValue != history.heightValue ||
             !hasUsage(source, "sampled") || !hasUsage(source, "transferSrc"))
         {
@@ -437,7 +489,7 @@ RuntimeResult<CompiledRenderGraph> RenderGraphCompiler::Compile(const nlohmann::
             {
                 return RuntimeResult<CompiledRenderGraph>::Failure(MakeCompileError(
                     "RenderGraphCompiler.InvalidSsrDepthPyramid",
-                    "SSR depth pyramid requires stored full-size D32 depth and a rounded-up half-height RGBA32F storage atlas.",
+                    "SSR depth pyramid requires stored full-size D32 depth and four aligned half-resolution RGBA32F mips.",
                     pass.name));
             };
             const auto& inputs = inputResult.Value();
@@ -453,10 +505,11 @@ RuntimeResult<CompiledRenderGraph> RenderGraphCompiler::Compile(const nlohmann::
             const auto& target = compiledGraph.resources.at(resourceUsagePlanIndices.at(outputs[0].resource));
             if (source.type != "texture2D" || source.format != "D32_SFLOAT" ||
                 source.hasFixedWidth || source.hasFixedHeight || source.widthValue != 1.0f ||
-                source.heightValue != 1.0f || !hasUsage(source, "sampled") ||
+                source.heightValue != 1.0f || source.extentAlignment != 1 || !hasUsage(source, "sampled") ||
                 target.type != "texture2D" || target.format != "R32G32B32A32_SFLOAT" ||
-                target.hasFixedWidth || target.hasFixedHeight || target.widthValue != 1.0f ||
-                target.heightValue != 0.5f || !target.roundUpExtent || !target.initializeShaderRead ||
+                target.hasFixedWidth || target.hasFixedHeight || target.widthValue != 0.5f ||
+                target.heightValue != 0.5f || target.mipLevels != SsrDepthMipCount ||
+                target.extentAlignment != (1u << (SsrDepthMipCount - 1)) || !target.initializeShaderRead ||
                 !hasUsage(target, "storage") || !hasUsage(target, "sampled"))
                 return invalidPyramid();
             depthPyramidDeclared = true;
@@ -531,7 +584,12 @@ RuntimeResult<CompiledRenderGraph> RenderGraphCompiler::Compile(const nlohmann::
                 return RuntimeResult<CompiledRenderGraph>::Failure(MakeCompileError(
                     "RenderGraphCompiler.InvalidSsrDepthPyramid",
                     "Only an SSR depth pyramid pass may write SSR depth bounds.", pass.name));
-            if (!compiledGraph.resources.at(resourceUsagePlanIndices.at(output.resource)).historySource.empty())
+            const auto& resource = compiledGraph.resources.at(resourceUsagePlanIndices.at(output.resource));
+            if (resource.mipLevels > 1 && pass.type != RenderGraphPassType::SsrDepthPyramid)
+                return RuntimeResult<CompiledRenderGraph>::Failure(MakeCompileError(
+                    "RenderGraphCompiler.InvalidResourceMipLevels",
+                    "A multi-mip resource requires a producer that writes every mip.", pass.name + ":" + output.resource));
+            if (!resource.historySource.empty())
                 return invalidHistory(pass.name + ":" + output.resource);
         }
         for (const auto& input : pass.inputResources)
@@ -831,7 +889,7 @@ RuntimeResult<CompiledRenderGraph> RenderGraphCompiler::Compile(const nlohmann::
     if (depthPyramidDeclared && previousResourceUses.at("ssrDepthBounds") != ResourcePreviousUse::Sampled)
         return RuntimeResult<CompiledRenderGraph>::Failure(MakeCompileError(
             "RenderGraphCompiler.InvalidSsrDepthPyramid",
-            "SSR depth atlas must end the frame in shader-read layout after a post-process consumer.",
+            "SSR depth pyramid must end the frame in shader-read layout after a post-process consumer.",
             "ssrDepthBounds"));
 
     const CompiledRenderGraphPass* exposurePass = nullptr;

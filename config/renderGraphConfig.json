@@ -69,6 +69,8 @@
             "type": "可选资源类型。默认 texture2D；CSM shadowMap 与 volumetricFog 使用 texture2DArray。",
             "historySource": "可选。同格式同尺寸的本帧输入或已存储输出；唯一消费此历史资源的 postProcess 结束后更新历史。历史图像不按 swapchain image 索引。",
             "roundUpExtent": "可选。为 true 时，按窗口比例计算的宽高向上取整而非截断。",
+            "extentAlignment": "可选。宽高各自向上对齐到该二次幂；默认 1，不额外对齐。",
+            "mipLevels": "可选，默认 1。多层图像须为 shaderRead 初始布局的单采样 storage+sampled 颜色 texture2D。",
             "arrayLayers": "texture2DArray 的物理数组层数。CSM 将它作为最大级联容量；场景 directionalLight.shadow.dynamicShadowCascades 决定活动级联数。",
             "clearColor": "可选四分量颜色清除值；未提供时沿用颜色附件默认灰底 0.2,0.2,0.2,1。"
         },
@@ -144,9 +146,10 @@
         {
             "name": "ssrDepthBounds",
             "format": "R32G32B32A32_SFLOAT",
-            "widthScale": 1,
+            "widthScale": 0.5,
             "heightScale": 0.5,
-            "roundUpExtent": true,
+            "extentAlignment": 8,
+            "mipLevels": 4,
             "initialLayout": "shaderRead",
             "usage": ["storage", "sampled"]
         },

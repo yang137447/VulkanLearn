@@ -4,7 +4,10 @@
 
 layout(local_size_x = 8, local_size_y = 8) in;
 layout(set = 0, binding = 0) uniform sampler2D sceneDepth;
-layout(rgba32f, set = 0, binding = 1) writeonly uniform image2D depthBounds;
+layout(rgba32f, set = 0, binding = 1) writeonly uniform image2D depthMip0;
+layout(rgba32f, set = 0, binding = 2) writeonly uniform image2D depthMip1;
+layout(rgba32f, set = 0, binding = 3) writeonly uniform image2D depthMip2;
+layout(rgba32f, set = 0, binding = 4) writeonly uniform image2D depthMip3;
 
 shared vec2 localBounds[64];
 
@@ -27,13 +30,12 @@ void main()
         max(max(depth00, depth10), max(depth01, depth11)));
     uint index = gl_LocalInvocationIndex;
     localBounds[index] = bounds;
-    if (all(lessThan(coarsePixel, SsrDepthLevelSize(extent, 1))))
-        imageStore(depthBounds, coarsePixel, vec4(bounds, 0.0, 0.0));
+    imageStore(depthMip0, coarsePixel, vec4(bounds, 0.0, 0.0));
     barrier();
 
-    for (int level = 2; level <= SsrDepthLevelCount; ++level)
+    for (int mip = 1; mip < SsrDepthMipCount; ++mip)
     {
-        uint stride = 1u << uint(level - 1);
+        uint stride = 1u << uint(mip);
         uvec2 localPixel = gl_LocalInvocationID.xy;
         if (((localPixel.x | localPixel.y) & (stride - 1u)) == 0u)
         {
@@ -42,8 +44,9 @@ void main()
                 MergeBounds(localBounds[index + delta * 8u], localBounds[index + delta * 9u]));
             localBounds[index] = bounds;
             ivec2 tile = coarsePixel / int(stride);
-            if (all(lessThan(tile, SsrDepthLevelSize(extent, level))))
-                imageStore(depthBounds, SsrDepthLevelOffset(extent, level) + tile, vec4(bounds, 0.0, 0.0));
+            if (mip == 1) imageStore(depthMip1, tile, vec4(bounds, 0.0, 0.0));
+            else if (mip == 2) imageStore(depthMip2, tile, vec4(bounds, 0.0, 0.0));
+            else imageStore(depthMip3, tile, vec4(bounds, 0.0, 0.0));
         }
         // 每层的写线程只访问自身子块；同步后下一层才读归约值。
         barrier();

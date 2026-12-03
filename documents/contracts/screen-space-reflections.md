@@ -33,16 +33,19 @@
 `ssrDepthPyramid` 在 `sky` 之后、反射追踪之前执行一次 compute dispatch。每个工作组从
 本帧 `sceneDepth` 取一个 16×16 深度区域，在共享内存归约出 `2×2`、`4×4`、`8×8`、
 `16×16` 四层最近/最远设备深度。普通 Z 下分别取 `min` / `max`；不是平均值，也不是 HDR
-颜色 mip。四层放在每 acquired image 独立的 `ssrDepthBounds` atlas（`RGBA32F` 的 RG），
-尺寸为 `(width, ceil(height / 2))`。末行末列的采样钳位到原分辨率边缘。
+颜色 mip。每张 acquired image 有一张 `ssrDepthBounds`（`RGBA32F` 的 RG），四层分别写入
+原生 mip 0–3。mip 0 的宽高各为场景尺寸除以 2、向上对齐到 8；末行末列超出原图的采样
+钳位到边缘。这样奇数分辨率的边缘 tile 不会因原生 mip 向下取整而丢失。
+计算着色器绑定四个单 mip 写入视图，各层仍从工作组共享内存归约；追踪绑定全 mip 采样视图，
+用 `texelFetch(depthBounds, tile, mip)` 直接选择层级。
 
 追踪对原步进序列按组检查：只有当两个端点落在同一个对齐 tile，且整段可证在最近深度之前，
 或已在几何后方且整段都在最远深度之后，才省略该组原始深度采样。不能证明时仍逐点检查。
 它不改命中接受规则，也不提高固定步进的几何采样预算，因此不能修复基线已有的漏判。
 尺寸任一边小于 4 像素时自动走参考路径。
 
-RenderGraph 拒绝未建图或已被后续深度写入作废的 atlas，并负责 depth attachment → compute
-读取和 storage 写入 → fragment 读取的布局与同步。图重建时重建 descriptor，旧 owner 按 GPU
+RenderGraph 拒绝未建图或已被后续深度写入作废的金字塔，并负责 depth attachment → compute
+读取和全 mip storage 写入 → fragment 读取的布局与同步。图重建时重建 descriptor，旧 owner 按 GPU
 epoch 退休；修改计算 shader 后需重建渲染图来替换它的 pipeline。
 
 ## 历史与资源
@@ -75,5 +78,5 @@ CPU 仅在实际提交录制了采集的常规着色帧后发布历史有效性�
 - `MI_screenSpaceReflectionsResolve.json` 的 `u_ssrHistoryWeight` 默认 `0.82`，
   设为 0 只保留空间滤波，不影响历史 HDR 取色。
 - `MI_screenSpaceReflections.json` 的 `u_ssrUseHiZ` 默认 `1`，设为 `0` 切回固定步进；开关只切换追踪，
-  atlas pass 仍在渲染图。比较 `--gpu-stats` 的 `ssrDepthPyramid + screenSpaceReflections`
+  建图 pass 仍在渲染图。比较 `--gpu-stats` 的 `ssrDepthPyramid + screenSpaceReflections`
   与固定步进的 `screenSpaceReflections`，另外单独比较命中画面。

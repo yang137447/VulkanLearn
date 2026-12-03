@@ -51,9 +51,9 @@ bool SkipSsrDepthBlock(vec4 clipOrigin, vec4 clipDirection, ivec2 extent,
     ivec2 begin = ivec2(firstPixel);
     ivec2 end = ivec2(endPixel);
     int differentBits = (begin.x ^ end.x) | (begin.y ^ end.y);
-    if (differentBits >= (1 << SsrDepthLevelCount)) return false;
-    int level = max(1, 1 + findMSB(differentBits));
-    int side = 1 << level;
+    if (differentBits >= (1 << SsrDepthMipCount)) return false;
+    int mip = max(0, findMSB(differentBits));
+    int side = 2 << mip;
     ivec2 tile = begin / side;
     vec2 tileStart = vec2(tile * side);
     vec2 tileEnd = min(tileStart + float(side), vec2(extent));
@@ -63,7 +63,7 @@ bool SkipSsrDepthBlock(vec4 clipOrigin, vec4 clipDirection, ivec2 extent,
 
     // 正 W 的投影线段在同一个 tile 内，设备深度也单调；只在整个区间
     // 都能证明在前方（或已在后方且整段仍在后方）时跳过原始步进点。
-    vec2 bounds = texelFetch(depthBounds, SsrDepthLevelOffset(extent, level) + tile, 0).rg;
+    vec2 bounds = texelFetch(depthBounds, tile, mip).rg;
     const float depthMargin = 2.0e-6;
     if (max(firstDepth, endDepth) + depthMargin < bounds.x)
     {

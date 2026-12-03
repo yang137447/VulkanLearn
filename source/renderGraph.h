@@ -36,12 +36,14 @@ struct RenderResource
     // still keep layer 0 here so attachment binding is uniform.
     std::vector<vk::ImageView> imageViews;
     std::vector<VL::RHIImageViewHandle> imageViewHandles;
+    std::vector<vk::ImageView> mipStorageViews;
     vk::Format format;
     VL::RHISamplerHandle samplerHandle;
     vk::Sampler sampler;
     uint32_t width;
     uint32_t height;
     uint32_t arrayLayers = 1;
+    uint32_t mipLevels = 1;
     std::array<float, 4> clearColor = {0.2f, 0.2f, 0.2f, 1.0f};
     bool isFrameHistory = false;
 };

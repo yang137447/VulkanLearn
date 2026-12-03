@@ -130,15 +130,49 @@ TEST(ScreenSpaceReflectionsGraph, BuildsCurrentDepthBoundsBeforeTracing)
     EXPECT_TRUE(hasBarrier(*trace, "ssrDepthBounds", VL::CompiledRenderGraphBarrierType::StorageToShaderRead));
 }
 
-TEST(ScreenSpaceReflectionsGraph, RejectsUnroundedOrStaleDepthPyramid)
+TEST(ScreenSpaceReflectionsGraph, AllocatesNativeMipsWithoutDroppingOddEdges)
+{
+    const auto result = VL::RenderGraphCompiler{}.Compile(LoadGraph());
+    ASSERT_TRUE(result.IsSuccess()) << result.Error().message;
+    const auto& resources = result.Value().resources;
+    const auto bounds = std::find_if(resources.begin(), resources.end(),
+        [](const auto& resource) { return resource.name == "ssrDepthBounds"; });
+    ASSERT_NE(bounds, resources.end());
+    EXPECT_EQ(bounds->mipLevels, 4u);
+    EXPECT_EQ(bounds->ResolveWidth(1280), 640u);
+    EXPECT_EQ(bounds->ResolveHeight(720), 360u);
+    EXPECT_EQ(bounds->ResolveWidth(1279), 640u);
+    EXPECT_EQ(bounds->ResolveHeight(719), 360u);
+    EXPECT_EQ(bounds->ResolveWidth(1281), 648u);
+    EXPECT_EQ(bounds->ResolveHeight(721), 368u);
+    EXPECT_EQ(bounds->ResolveWidth(1), 8u);
+    EXPECT_EQ(bounds->ResolveHeight(1), 8u);
+}
+
+TEST(ScreenSpaceReflectionsGraph, RejectsInvalidNativeMipResource)
 {
     auto config = LoadGraph();
-    RequireNode(config.at("resources"), "ssrDepthBounds")["roundUpExtent"] = false;
-    const auto unrounded = VL::RenderGraphCompiler{}.Compile(config);
-    ASSERT_TRUE(unrounded.IsFailure());
-    EXPECT_EQ(unrounded.Error().code, "RenderGraphCompiler.InvalidSsrDepthPyramid");
+    RequireNode(config.at("resources"), "ssrDepthBounds")["extentAlignment"] = 4;
+    const auto misaligned = VL::RenderGraphCompiler{}.Compile(config);
+    ASSERT_TRUE(misaligned.IsFailure());
+    EXPECT_EQ(misaligned.Error().code, "RenderGraphCompiler.InvalidSsrDepthPyramid");
 
     config = LoadGraph();
+    RequireNode(config.at("resources"), "ssrDepthBounds")["mipLevels"] = 3;
+    const auto wrongCount = VL::RenderGraphCompiler{}.Compile(config);
+    ASSERT_TRUE(wrongCount.IsFailure());
+    EXPECT_EQ(wrongCount.Error().code, "RenderGraphCompiler.InvalidSsrDepthPyramid");
+
+    config = LoadGraph();
+    RequireNode(config.at("resources"), "sceneColor")["mipLevels"] = 4;
+    const auto attachment = VL::RenderGraphCompiler{}.Compile(config);
+    ASSERT_TRUE(attachment.IsFailure());
+    EXPECT_EQ(attachment.Error().code, "RenderGraphCompiler.InvalidResourceMipLevels");
+}
+
+TEST(ScreenSpaceReflectionsGraph, RejectsStaleDepthPyramid)
+{
+    auto config = LoadGraph();
     auto& passes = config.at("passes");
     auto sky = std::find_if(passes.begin(), passes.end(),
         [](const auto& entry) { return entry.at("name") == "sky"; });
@@ -152,7 +186,7 @@ TEST(ScreenSpaceReflectionsGraph, RejectsUnroundedOrStaleDepthPyramid)
     EXPECT_EQ(stale.Error().code, "RenderGraphCompiler.InvalidSsrDepthPyramid");
 }
 
-TEST(ScreenSpaceReflectionsGraph, RequiresDepthAtlasConsumer)
+TEST(ScreenSpaceReflectionsGraph, RequiresDepthPyramidConsumer)
 {
     auto config = LoadGraph();
     auto& trace = RequireNode(config.at("passes"), "screenSpaceReflections");

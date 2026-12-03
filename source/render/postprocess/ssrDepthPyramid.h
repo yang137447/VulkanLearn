@@ -13,7 +13,7 @@ namespace VL
 {
 class RendererBackendVulkan;
 
-// 由候选 RenderGraph 创建并持有：把当前深度归约到图的 Hi-Z atlas，不保留跨帧数据。
+// 由候选 RenderGraph 创建并持有：把当前深度归约到原生 mip，不保留跨帧数据。
 class SsrDepthPyramid
 {
 public:

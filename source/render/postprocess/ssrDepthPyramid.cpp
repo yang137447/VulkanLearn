@@ -24,14 +24,18 @@ void SsrDepthPyramid::Initialize(PipelineFactory& factory, RendererBackendVulkan
     const auto& bounds = resources.at(pass.outputResources.at(0));
     width = depth.at(0).width;
     height = depth.at(0).height;
-    if (bounds.at(0).width != width || bounds.at(0).height != (height + 1) / 2)
+    constexpr uint32_t groupCoverage = 1u << SsrDepthMipCount;
+    constexpr uint32_t mipZeroGroupSize = groupCoverage / 2;
+    if (bounds.at(0).mipLevels != SsrDepthMipCount ||
+        bounds.at(0).width != ((width + groupCoverage - 1) / groupCoverage) * mipZeroGroupSize ||
+        bounds.at(0).height != ((height + groupCoverage - 1) / groupCoverage) * mipZeroGroupSize)
         throw std::runtime_error("SSR depth pyramid extent does not match sceneDepth");
 
     pipeline = factory.CreateComputePipelineCandidate("pass/ssrDepthPyramid");
     const uint32_t imageCount = renderer.GetSwapchainImageCount();
     const std::array sizes{
         vk::DescriptorPoolSize(vk::DescriptorType::eCombinedImageSampler, imageCount),
-        vk::DescriptorPoolSize(vk::DescriptorType::eStorageImage, imageCount)};
+        vk::DescriptorPoolSize(vk::DescriptorType::eStorageImage, imageCount * SsrDepthMipCount)};
     vk::DescriptorPoolCreateInfo poolInfo;
     poolInfo.setMaxSets(imageCount).setPoolSizes(sizes);
     pool = renderer.CreateDescriptorPool(poolInfo, "SsrDepthPyramid.Descriptors");
@@ -45,13 +49,17 @@ void SsrDepthPyramid::Initialize(PipelineFactory& factory, RendererBackendVulkan
     {
         const vk::DescriptorImageInfo input(depth[index].sampler,
             depth[index].GetShaderDescriptorView(), vk::ImageLayout::eDepthStencilReadOnlyOptimal);
-        const vk::DescriptorImageInfo output({}, bounds[index].GetShaderDescriptorView(), vk::ImageLayout::eGeneral);
-        std::array<vk::WriteDescriptorSet, 2> writes;
+        std::array<vk::DescriptorImageInfo, SsrDepthMipCount> outputs;
+        std::array<vk::WriteDescriptorSet, 1 + SsrDepthMipCount> writes;
         writes[0].setDstSet(descriptorSets[index]).setDstBinding(0).setDescriptorCount(1)
             .setDescriptorType(vk::DescriptorType::eCombinedImageSampler).setImageInfo(input);
-        writes[1].setDstSet(descriptorSets[index]).setDstBinding(1).setDescriptorCount(1)
-            .setDescriptorType(vk::DescriptorType::eStorageImage).setImageInfo(output);
-        renderer.UpdateDescriptorSets({writes[0], writes[1]});
+        for (uint32_t mip = 0; mip < SsrDepthMipCount; ++mip)
+        {
+            outputs[mip] = vk::DescriptorImageInfo({}, bounds[index].mipStorageViews.at(mip), vk::ImageLayout::eGeneral);
+            writes[mip + 1].setDstSet(descriptorSets[index]).setDstBinding(mip + 1).setDescriptorCount(1)
+                .setDescriptorType(vk::DescriptorType::eStorageImage).setImageInfo(outputs[mip]);
+        }
+        renderer.UpdateDescriptorSets({writes.begin(), writes.end()});
     }
 }
 
@@ -61,6 +69,8 @@ void SsrDepthPyramid::Record(vk::CommandBuffer commandBuffer, uint32_t imageInde
     commandBuffer.bindPipeline(vk::PipelineBindPoint::eCompute, pipeline->GetPipeline());
     commandBuffer.bindDescriptorSets(vk::PipelineBindPoint::eCompute,
         pipeline->GetPipelineLayout(), 0, descriptorSets.at(imageIndex), {});
-    commandBuffer.dispatch((width + 15) / 16, (height + 15) / 16, 1);
+    constexpr uint32_t groupCoverage = 1u << SsrDepthMipCount;
+    commandBuffer.dispatch((width + groupCoverage - 1) / groupCoverage,
+        (height + groupCoverage - 1) / groupCoverage, 1);
 }
 }

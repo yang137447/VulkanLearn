@@ -13,6 +13,8 @@
 namespace VL
 {
 
+inline constexpr uint32_t SsrDepthMipCount = 4;
+
 enum class CompiledRenderGraphAccessType
 {
     Read,
@@ -48,6 +50,9 @@ struct CompiledRenderGraphResourceAccess
 
 struct CompiledRenderGraphResource
 {
+    uint32_t ResolveWidth(uint32_t windowWidth) const;
+    uint32_t ResolveHeight(uint32_t windowHeight) const;
+
     std::string name;
     std::string type = "texture2D";
     std::string format;
@@ -60,6 +65,8 @@ struct CompiledRenderGraphResource
     bool hasFixedHeight = false;
     float heightValue = 1.0f;
     uint32_t arrayLayers = 1;
+    uint32_t mipLevels = 1;
+    uint32_t extentAlignment = 1;
     // 颜色资源的清除值；默认保持旧的灰底 (0.2,0.2,0.2,1)。
     std::array<float, 4> clearColor = {0.2f, 0.2f, 0.2f, 1.0f};
     bool initializeShaderRead = false;

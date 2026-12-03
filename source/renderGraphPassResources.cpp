@@ -114,6 +114,7 @@ bool HasRenderResourceHandles(const RenderResource& resource)
         resource.memory ||
         resource.imageView ||
         !resource.imageViews.empty() ||
+        !resource.mipStorageViews.empty() ||
         resource.sampler;
 }
 
@@ -126,6 +127,7 @@ void ClearRenderResourceFields(RenderResource& resource)
     resource.imageView = nullptr;
     resource.imageViews.clear();
     resource.imageViewHandles.clear();
+    resource.mipStorageViews.clear();
     resource.samplerHandle = VL::RHISamplerHandle();
     resource.sampler = nullptr;
 }
@@ -146,6 +148,11 @@ void DestroyImageViews(
     }
     resource.imageViews.clear();
     resource.imageViewHandles.clear();
+    for (auto& view : resource.mipStorageViews)
+    {
+        rendererBackend.DestroyImageView(view);
+    }
+    resource.mipStorageViews.clear();
 }
 
 RenderResource TakeRenderResource(RenderResource& resource)
@@ -374,6 +381,7 @@ RenderResource RenderGraph::CreateRenderResource(
         resource.type = resourceDesc.type;
         resource.arrayLayers =
             resourceDesc.arrayLayers;
+        resource.mipLevels = resourceDesc.mipLevels;
         resource.clearColor = resourceDesc.clearColor;
         resource.isFrameHistory = !resourceDesc.historySource.empty();
         resource.format = formatOverride == vk::Format::eUndefined
@@ -384,20 +392,10 @@ RenderResource RenderGraph::CreateRenderResource(
                 resource.format);
         const vk::Extent2D swapchainExtent =
             rendererBackend.GetSwapchainExtent();
-        const float baseWidth =
-            static_cast<float>(
-                swapchainExtent.width);
-        const float baseHeight =
-            static_cast<float>(
-                swapchainExtent.height);
-        const auto extent = [&resourceDesc](bool fixed, float value, float base)
-        {
-            if (fixed) return static_cast<uint32_t>(value);
-            const float scaled = std::max(1.0f, base * value);
-            return static_cast<uint32_t>(resourceDesc.roundUpExtent ? std::ceil(scaled) : scaled);
-        };
-        resource.width = extent(resourceDesc.hasFixedWidth, resourceDesc.widthValue, baseWidth);
-        resource.height = extent(resourceDesc.hasFixedHeight, resourceDesc.heightValue, baseHeight);
+        resource.width = resourceDesc.ResolveWidth(swapchainExtent.width);
+        resource.height = resourceDesc.ResolveHeight(swapchainExtent.height);
+        if (std::max(resource.width, resource.height) < (1u << (resource.mipLevels - 1)))
+            throw std::runtime_error("Render graph mipLevels exceeds the image extent: " + resource.name);
 
         vk::ImageUsageFlags usage =
             GetImageUsage(resourceDesc.usage);
@@ -414,7 +412,7 @@ RenderResource RenderGraph::CreateRenderResource(
                 resource.width,
                 resource.height,
                 1))
-            .setMipLevels(1)
+            .setMipLevels(resource.mipLevels)
             .setArrayLayers(resource.arrayLayers)
             .setSamples(sampleCount)
             .setFormat(resource.format)
@@ -434,7 +432,7 @@ RenderResource RenderGraph::CreateRenderResource(
             // 只初始化布局；history 需等实际提交采集帧后才能读取旧像素。
             rendererBackend.TransitionImageLayout(
                 resource.image,
-                1,
+                resource.mipLevels,
                 resource.format,
                 vk::ImageLayout::eUndefined,
                 vk::ImageLayout::eShaderReadOnlyOptimal,
@@ -472,7 +470,7 @@ RenderResource RenderGraph::CreateRenderResource(
                 resource.format,
                 shaderAspect,
                 0,
-                1,
+                resource.mipLevels,
                 0,
                 resource.arrayLayers,
                 resource.name + "_View");
@@ -505,20 +503,32 @@ RenderResource RenderGraph::CreateRenderResource(
                     layerImageView));
         }
 
-        resource.sampler = bIsDepthFormat
-            ? ((resource.name == "shadowMap" ||
-                resource.name == "localShadowMap")
-                ? rendererBackend
-                      .CreateDepthCompareSampler(
-                          "Sampler: " +
-                          resource.name)
-                : rendererBackend
-                      .CreateDepthSampler(
-                          "Sampler: " +
-                          resource.name))
-            : rendererBackend.Create2DSampler(
-                  "Sampler: " +
-                  resource.name);
+        if (resource.mipLevels > 1)
+        {
+            resource.mipStorageViews.reserve(resource.mipLevels);
+            for (uint32_t mip = 0; mip < resource.mipLevels; ++mip)
+            {
+                resource.mipStorageViews.push_back(rendererBackend.CreateImageView(
+                    resource.image, imageViewType, resource.format, shaderAspect,
+                    mip, 1, 0, 1, resource.name + "_Mip" + std::to_string(mip) + "_Storage"));
+            }
+            vk::SamplerCreateInfo samplerInfo;
+            samplerInfo.setMagFilter(vk::Filter::eNearest).setMinFilter(vk::Filter::eNearest)
+                .setMipmapMode(vk::SamplerMipmapMode::eNearest)
+                .setAddressModeU(vk::SamplerAddressMode::eClampToEdge)
+                .setAddressModeV(vk::SamplerAddressMode::eClampToEdge)
+                .setAddressModeW(vk::SamplerAddressMode::eClampToEdge)
+                .setMaxLod(static_cast<float>(resource.mipLevels - 1));
+            resource.sampler = rendererBackend.CreateSampler(samplerInfo, "Sampler: " + resource.name);
+        }
+        else
+        {
+            resource.sampler = bIsDepthFormat
+                ? ((resource.name == "shadowMap" || resource.name == "localShadowMap")
+                    ? rendererBackend.CreateDepthCompareSampler("Sampler: " + resource.name)
+                    : rendererBackend.CreateDepthSampler("Sampler: " + resource.name))
+                : rendererBackend.Create2DSampler("Sampler: " + resource.name);
+        }
         resource.samplerHandle =
             rendererBackend.GetSamplerHandle(
                 resource.sampler);
