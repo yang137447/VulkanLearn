@@ -163,6 +163,9 @@ private:
     float exposureDeltaSeconds = 1.0f / 60.0f;
     bool exposureClockInitialized = false;
     std::chrono::steady_clock::time_point exposureLastFrameTime;
+    Eigen::Vector3f historyCameraPosition = Eigen::Vector3f::Zero();
+    Eigen::Vector3f historyCameraForward = Eigen::Vector3f::Zero();
+    Eigen::Matrix4f historyProjection = Eigen::Matrix4f::Identity();
 };
 
 } // namespace VL

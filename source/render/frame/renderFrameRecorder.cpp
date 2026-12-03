@@ -47,6 +47,7 @@
 #include "render/camera/cameraExposure.h"
 #include "render/frontend/renderScene.h"
 #include "render/postprocess/postProcessControls.h"
+#include "render/postprocess/ssrDepthPyramid.h"
 #include "render/resource/rendererResourceCache.h"
 #include "render/resource/terrainPageBakeGpu.h"
 #include "render/resource/terrainCompositedService.h"
@@ -242,6 +243,9 @@ void RenderFrameRecorder::UpdateGlobalUBOWithProjectionTransform(
     ubo.viewProjection = ubo.projection * ubo.view;
     ubo.invViewProjection = ubo.viewProjection.inverse();
     ubo.previousViewProjection = previousViewProjection;
+    // 零表示历史不可读，非零值也提供给粗糙反射作为逐帧采样相位。
+    ubo.frameHistoryAvailable = renderScene.frameHistoryAvailable
+        ? 1u + static_cast<uint32_t>(renderScene.frameIndex & 1023u) : 0u;
     const VL::CsmSettings& frameSettings =
         csmRuntime.GetFrameSettings();
     if (frameSettings.castShadows)
@@ -543,7 +547,8 @@ void RenderFrameRecorder::ApplyQueuedDynamicMeshUpdates(
 void RenderFrameRecorder::RecordAndSubmitCurrentRenderScene(
     RenderFrameRecorderContext& ctx)
 {
-    const RenderGraph& renderGraph = RenderGraph::GetInstance();
+    RenderGraph& renderGraph = RenderGraph::GetInstance();
+    bool capturedFrameHistory = false;
 
     if (ctx.uiSnapshotQueue != nullptr)
     {
@@ -599,6 +604,14 @@ void RenderFrameRecorder::RecordAndSubmitCurrentRenderScene(
     ctx.renderScene.camera.previousViewProjection =
         ctx.submittedViewProjection && ctx.submittedCameraGeneration == ctx.renderScene.worldGeneration
         ? *ctx.submittedViewProjection : ctx.renderScene.camera.viewProjection;
+    const auto& historyCamera = ctx.renderScene.camera;
+    // 使用上一实际提交帧的相机；跨 World、重建图和大幅切镜均不读取旧图。
+    ctx.renderScene.frameHistoryAvailable = !ctx.offlineMode && renderGraph.HasFrameHistory() &&
+        ctx.renderScene.debugViewMode == kRenderViewModeLit &&
+        ctx.submittedCameraGeneration == ctx.renderScene.worldGeneration &&
+        historyProjection.isApprox(historyCamera.projection) &&
+        historyCamera.forward.dot(historyCameraForward) > 0.85f &&
+        (historyCamera.position - historyCameraPosition).squaredNorm() < 500.0f * 500.0f;
     {
         PROFILE_SCOPE("RT.CollectRetiredUiTextures");
         ctx.uiOverlayRenderer.CollectRetiredTextures();
@@ -990,6 +1003,13 @@ void RenderFrameRecorder::RecordAndSubmitCurrentRenderScene(
                 ctx.gpuTimer.EndPass(commandBuffer, passTimed);
                 continue;
             }
+            if (renderPass.type == VL::RenderGraphPassType::SsrDepthPyramid)
+            {
+                PassBarrier::PrepareForPass(commandBuffer, renderGraph, passIndex, ctx.swapChainImageIndex);
+                renderGraph.GetSsrDepthPyramid()->Record(commandBuffer, ctx.swapChainImageIndex);
+                ctx.gpuTimer.EndPass(commandBuffer, passTimed);
+                continue;
+            }
             VL::PassRuntimeContext passContext{
                 commandBuffer,
                 renderPass,
@@ -1028,6 +1048,8 @@ void RenderFrameRecorder::RecordAndSubmitCurrentRenderScene(
                 RecordOptionalTerrainLitAfterPass(passContext);
             if (captureGeometry)
                 terrainCaptureBridge->AfterGeometry(commandBuffer);
+            if (PassBarrier::CaptureFrameHistory(commandBuffer, renderGraph, passIndex, ctx.swapChainImageIndex))
+                capturedFrameHistory = true;
             if (renderPass.type == VL::RenderGraphPassType::Shadow &&
                 shadowCasterCullStats.cascadeIndex <
                     VL::CsmSettings::MaxCascadeCount)
@@ -1261,6 +1283,14 @@ void RenderFrameRecorder::RecordAndSubmitCurrentRenderScene(
         }
         ctx.gpuTimer.FrameSubmitted();
         terrainQualityTransaction.Submitted(feedbackSubmittedEpoch);
+    }
+    renderGraph.SetFrameHistoryAvailable(capturedFrameHistory &&
+        ctx.renderScene.debugViewMode == kRenderViewModeLit);
+    if (capturedFrameHistory)
+    {
+        historyCameraPosition = historyCamera.position;
+        historyCameraForward = historyCamera.forward;
+        historyProjection = historyCamera.projection;
     }
     // 提交成功后才确认 dirty：失败路径由 TerrainUploadTransaction 析构 Abort。
     terrainUploadTransaction.Commit();

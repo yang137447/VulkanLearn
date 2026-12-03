@@ -64,6 +64,8 @@ struct CompiledRenderGraphResource
     std::array<float, 4> clearColor = {0.2f, 0.2f, 0.2f, 1.0f};
     bool initializeShaderRead = false;
     bool isSwapchain = false;
+    bool roundUpExtent = false;
+    std::string historySource;
 };
 
 struct CompiledRenderGraphResourceUsagePlan
@@ -146,6 +148,13 @@ struct CompiledGraphicsPipelineState
     CompiledStencilOp stencilDepthFailOp = CompiledStencilOp::Keep;
 };
 
+struct CompiledRenderGraphHistoryCopy
+{
+    std::string source;
+    std::string destination;
+    bool sourceIsAttachment = false;
+};
+
 struct CompiledRenderGraphPass
 {
     std::string name;
@@ -161,6 +170,7 @@ struct CompiledRenderGraphPass
     std::vector<CompiledRenderGraphPassInputDescriptor> inputDescriptors;
     std::vector<CompiledRenderGraphPassOutput> outputResources;
     std::vector<CompiledRenderGraphBarrier> barriersBeforePass;
+    std::vector<CompiledRenderGraphHistoryCopy> historyCopies;
 };
 
 struct CompiledRenderGraph
