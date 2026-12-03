@@ -938,6 +938,12 @@ namespace CommonFunction
         }
         else if(oldLayout == vk::ImageLayout::eUndefined && newLayout == vk::ImageLayout::eShaderReadOnlyOptimal)
         {
+            if (IsDepthFormat(format))
+            {
+                barrier.subresourceRange.setAspectMask(vk::ImageAspectFlagBits::eDepth);
+                if (HasStencilComponent(format))
+                    barrier.subresourceRange.aspectMask |= vk::ImageAspectFlagBits::eStencil;
+            }
             barrier
                 .setSrcAccessMask(vk::AccessFlagBits::eNone)
                 .setDstAccessMask(vk::AccessFlagBits::eShaderRead);

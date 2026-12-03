@@ -73,7 +73,7 @@ SkinnedMesh 的 current/previous position 来源见
 | `sceneDepth` | `D32_SFLOAT` | 1x | geometry (`clear`) | deferredLighting、forwardOpaque (`load`)、sky、forwardTransparent |
 | `sceneColor` | `R16G16B16A16_SFLOAT` | 1x | deferredLighting (`clear`)、forwardOpaque/sky/forwardTransparent (`load`) | sceneColorCopyPass、bloom、toneMapping |
 | `sceneColorCopy` | `R16G16B16A16_SFLOAT` | 1x | sceneColorCopyPass (`clear`) | forwardTransparent |
-| `selectionMask` | `R8G8B8A8_UNORM` | 1x | forwardOpaque (`clear`)、forwardTransparent (`load`) | toneMapping |
+| `selectionMask` | `R8G8B8A8_UNORM` | 1x | forwardOpaque (`clear`)、forwardTransparent (`load`) | screenSpaceReflections (G)、toneMapping (R) |
 
 MSAA：`geometry` / `forwardOpaque` / `forwardTransparent` 都声明 `needMsaa: false`，
 因此 GBuffer 族附件是**单采样**的；`config/config.json -> msaa` 只作用于声明了 `needMsaa` 的 pass
@@ -163,7 +163,8 @@ high 4 bits = SelectiveOutputMask     (DecodeGBufferFlags,        gbufferCodec.g
   不要用 ID 2 验证 alpha。
 - `SelectionMask` 与 `gbufferVelocity.z`：geometry pass 对**非 Eye** 像素写
   `velocity.z = selectionData.x`（`base.frag.glsl:57-60`）；forward 路径则写独立的
-  `selectionMask` 附件（`base.frag.glsl:33`、`65`）。两条路径的选中语义不同，不要混用。
+  `selectionMask` 附件的 R。G 在 `forwardOpaque` 中标记前向覆盖，仅在透明 pass 前由 SSR 消费。
+  两条路径的选中语义不同，不要混用。
 - `gbufferVelocity.zw` 对普通表面为 0；Eye 把 `pupilRadius/irisRadius` 与
   `limbusWidth/irisRadius` 存在这里。
 

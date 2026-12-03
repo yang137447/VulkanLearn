@@ -40,5 +40,6 @@ vec4 fogParams1;
 vec4 fogParams2;
 // 保留：后续再加时间/风扰动时使用。
 vec4 fogParams3;
+uint frameHistoryAvailable;
 
 #endif

@@ -524,6 +524,7 @@ void RenderSystem::RebuildSwapchainDependentResources()
     if (!offlineMode)
     {
         renderGraph.InitializeAutoExposure(*pipelineFactory, *rendererBackend);
+        renderGraph.InitializeSsrDepthPyramid(*pipelineFactory, *rendererBackend);
         renderGraph.InitializeVolumetricFog(
             *pipelineFactory, *rendererBackend, descriptorContext);
         renderGraph.InitializeLightCulling(
@@ -577,6 +578,7 @@ void RenderSystem::RebuildRenderGraphDependentResources()
 
     VL::RendererDescriptorContext descriptorContext = BuildRendererDescriptorContext();
     renderGraph.InitializeAutoExposure(*pipelineFactory, *rendererBackend);
+    renderGraph.InitializeSsrDepthPyramid(*pipelineFactory, *rendererBackend);
     renderGraph.InitializeVolumetricFog(
         *pipelineFactory, *rendererBackend, descriptorContext);
     renderGraph.InitializeLightCulling(

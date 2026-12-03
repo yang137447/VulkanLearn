@@ -9,6 +9,7 @@
 
 ```text
 geometry -> decals -> deferredLighting -> forwardOpaque -> sky
+  -> ssrOpaqueColorPass -> ssrDepthPyramid -> screenSpaceReflections -> screenSpaceReflectionsResolve
   -> sceneColorCopyPass -> forwardTransparent -> particle
 ```
 
@@ -71,8 +72,8 @@ Surface 求值：
   不等于网格物理厚度。
 - 不实现 Material Graph、色散、逐像素厚度、透明表面之间的折射排序或
   平面反射。
-- `sceneColorCopy` 包含 copy pass 之前的 deferred/forward opaque、sky 与
-  decal 结果；`forwardTransparent` 之后的粒子、distortion、fogComposite 和
+- `sceneColorCopy` 包含 copy pass 之前的 deferred/forward opaque、sky、
+  decal 与 [SSR](screen-space-reflections.md) 合成结果；`forwardTransparent` 之后的粒子、distortion、fogComposite 和
   UI 不在折射样本内。
 - 透明材质仍不读取 DBuffer；decal 通过 `deferredLighting` 已写入
   `sceneColor`，所以玻璃背景会显示这些 decal，但玻璃表面不会额外叠加

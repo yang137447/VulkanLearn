@@ -53,7 +53,8 @@ enum class RenderGraphPassType
     LightCulling,
     // 独立 128×128 feedback RT：只遍历 terrain draw packet，不碰 GBuffer。
     // 当前只产出可见页统计与回读 ring，不驱动驻留/淘汰。
-    TerrainFeedback
+    TerrainFeedback,
+    SsrDepthPyramid
 };
 
 struct RenderGraphPassTypeName
@@ -62,10 +63,10 @@ struct RenderGraphPassTypeName
     std::string_view name;
 };
 
-// 十七个：编辑器网格、自动曝光、Decal、DecalStencil、软深度、粒子、屏幕空间扰动、
+// 编辑器网格、自动曝光、Decal、DecalStencil、软深度、粒子、屏幕空间扰动、
 // 局部光阴影、体积雾注入/合成、屏幕空间光照聚类与地形 feedback 各自追加；
 // 合并后必须都在表里，否则 ParseRenderGraphPassType 解析不出对应名字。
-inline constexpr std::array<RenderGraphPassTypeName, 17>
+inline constexpr std::array<RenderGraphPassTypeName, 18>
     RenderGraphPassTypeNames = {{
         {RenderGraphPassType::Shadow, "shadow"},
         {RenderGraphPassType::Geometry, "geometry"},
@@ -83,7 +84,8 @@ inline constexpr std::array<RenderGraphPassTypeName, 17>
         {RenderGraphPassType::VolumetricFog, "volumetricFog"},
         {RenderGraphPassType::FogComposite, "fogComposite"},
         {RenderGraphPassType::LightCulling, "lightCulling"},
-        {RenderGraphPassType::TerrainFeedback, "terrainFeedback"}
+        {RenderGraphPassType::TerrainFeedback, "terrainFeedback"},
+        {RenderGraphPassType::SsrDepthPyramid, "ssrDepthPyramid"}
     }};
 
 inline std::optional<RenderGraphPassType> ParseRenderGraphPassType(

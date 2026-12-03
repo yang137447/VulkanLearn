@@ -703,9 +703,8 @@ Bloom 因而从扭曲后的 sceneColor 生成；`toneMapping` 仍在未偏移的
 未扭曲的 sceneColor 作为唯一输入，这是有意保留的曝光边界。raw debug 视图与速度可视化
 不消费扰动。
 
-当前 render graph 没有 SSR pass，因此没有可接入的 SSR 采样点。将来新增 SSR 时，应在
-SSR 的 sceneColor/G-Buffer 屏幕采样入口复用上面的映射公式，而不是改变反射射线方向；
-同时保持 autoExposure 读取未扭曲 sceneColor 的既有边界。
+[SSR](screen-space-reflections.md) 在粒子扰动之前执行，使用未扭曲的本帧深度与上一帧不透明 HDR。
+最终 tone mapping 的扰动仍会偏移已合成画面的采样位置；autoExposure 读取未扭曲的 sceneColor。
 
 当前它不是并进 `forwardTransparent` 的：后者同时写 `selectionMask`，粒子 fragment 只写
 `sceneColor` 时会让粒子覆盖区的选择遮罩变成未定义值。selection/outline 独立成 pass 之前，
@@ -1355,8 +1354,8 @@ sceneColor，也不写深度。输出的 `rgb` 是屏幕高度归一化偏移；
 `d = distortion.rg`、`sceneUV = clamp(inUV + vec2(d.x / aspect, d.y), 0, 1)`，其中
 `aspect = width / height`。
 
-限制：偏移参与 Bloom 预过滤和最终 tone mapping；仓库当前没有 SSR pass，无法验证 SSR
-接入，将来应在 SSR 的屏幕空间采样入口复用同一映射。当前没有 per-emitter distortion
+限制：偏移参与 Bloom 预过滤和最终 tone mapping，不参与 SSR 射线追踪或历史取色。
+当前没有 per-emitter distortion
 强度上限之外的形状控制，也不支持折射法线/深度差驱动的真实折射。它只影响后处理采样，
 不改变 G-Buffer 或 decal。
 

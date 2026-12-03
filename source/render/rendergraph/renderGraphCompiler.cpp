@@ -32,6 +32,17 @@ RuntimeResult<CompiledRenderGraph> RenderGraphCompiler::Compile(const nlohmann::
     std::unordered_map<std::string, std::string> resourceFormats;
     std::unordered_map<std::string, uint32_t> resourceArrayLayers;
     std::unordered_map<std::string, size_t> resourceUsagePlanIndices;
+    const auto invalidHistory = [](const std::string& details)
+    {
+        return RuntimeResult<CompiledRenderGraph>::Failure(MakeCompileError(
+            "RenderGraphCompiler.InvalidFrameHistory",
+            "Frame history requires one post-process consumer and a matching stored transfer source.",
+            details));
+    };
+    const auto hasUsage = [](const CompiledRenderGraphResource& resource, const char* usage)
+    {
+        return std::find(resource.usage.begin(), resource.usage.end(), usage) != resource.usage.end();
+    };
 
     for (const nlohmann::json& resourceNode : renderGraphJson["resources"])
     {
@@ -151,6 +162,27 @@ RuntimeResult<CompiledRenderGraph> RenderGraphCompiler::Compile(const nlohmann::
         resource.format = format;
         resource.usage = std::move(usageResult.Value());
         resource.isSwapchain = resource.name == "swapChain";
+        if (resourceNode.contains("roundUpExtent"))
+        {
+            if (!resourceNode["roundUpExtent"].is_boolean())
+                return RuntimeResult<CompiledRenderGraph>::Failure(MakeCompileError(
+                    "RenderGraphCompiler.InvalidResourceSize", "roundUpExtent must be boolean.", resource.name));
+            resource.roundUpExtent = resourceNode["roundUpExtent"].get<bool>();
+        }
+        if (resourceNode.contains("historySource"))
+        {
+            if (!HasStringField(resourceNode, "historySource") || resource.isSwapchain ||
+                resource.type != "texture2D" || resource.format == "D24_UNORM_S8_UINT" ||
+                !hasUsage(resource, "sampled") || !hasUsage(resource, "transferDst") ||
+                resource.usage.size() != 2)
+            {
+                return invalidHistory(resource.name);
+            }
+            resource.historySource = resourceNode["historySource"].get<std::string>();
+            if (resource.historySource.empty())
+                return invalidHistory(resource.name);
+            resource.initializeShaderRead = true;
+        }
         resourceNames.insert(resource.name);
         resourceFormats.emplace(resource.name, resource.format);
         resourceArrayLayers.emplace(resource.name, resource.arrayLayers);
@@ -162,8 +194,30 @@ RuntimeResult<CompiledRenderGraph> RenderGraphCompiler::Compile(const nlohmann::
         compiledGraph.resources.push_back(std::move(resource));
     }
 
+    for (const auto& history : compiledGraph.resources)
+    {
+        if (history.historySource.empty()) continue;
+        const auto sourceIndex = resourceUsagePlanIndices.find(history.historySource);
+        if (sourceIndex == resourceUsagePlanIndices.end()) return invalidHistory(history.name);
+        const auto& source = compiledGraph.resources.at(sourceIndex->second);
+        if (!source.historySource.empty() || source.isSwapchain ||
+            source.type != history.type || source.format != history.format ||
+            source.hasFixedWidth != history.hasFixedWidth ||
+            source.hasFixedHeight != history.hasFixedHeight ||
+            source.roundUpExtent != history.roundUpExtent ||
+            source.widthValue != history.widthValue || source.heightValue != history.heightValue ||
+            !hasUsage(source, "sampled") || !hasUsage(source, "transferSrc"))
+        {
+            return invalidHistory(history.name + ":" + source.name);
+        }
+    }
+
     std::unordered_set<std::string> passNames;
+    std::unordered_set<std::string> usedHistory;
+    std::unordered_map<std::string, bool> storedAttachments;
     std::unordered_map<std::string, ResourcePreviousUse> previousResourceUses;
+    bool depthPyramidDeclared = false;
+    bool depthPyramidFresh = false;
     uint32_t passIndex = 0;
     for (const nlohmann::json& passNode : renderGraphJson["passes"])
     {
@@ -377,6 +431,37 @@ RuntimeResult<CompiledRenderGraph> RenderGraphCompiler::Compile(const nlohmann::
                     pass.name));
             }
         }
+        if (pass.type == RenderGraphPassType::SsrDepthPyramid)
+        {
+            const auto invalidPyramid = [&pass]()
+            {
+                return RuntimeResult<CompiledRenderGraph>::Failure(MakeCompileError(
+                    "RenderGraphCompiler.InvalidSsrDepthPyramid",
+                    "SSR depth pyramid requires stored full-size D32 depth and a rounded-up half-height RGBA32F storage atlas.",
+                    pass.name));
+            };
+            const auto& inputs = inputResult.Value();
+            const auto& outputs = outputResult.Value();
+            if (depthPyramidDeclared || inputs.size() != 1 || outputs.size() != 1 ||
+                inputs[0].resource != "sceneDepth" || inputs[0].source != "renderGraph" ||
+                inputs[0].binding != 0 || outputs[0].resource != "ssrDepthBounds" ||
+                outputs[0].layer != 0 || outputs[0].storeOp != "store" ||
+                passNode.value("needMsaa", false) || passNode.value("needCreateMaterial", false) ||
+                !storedAttachments[inputs[0].resource])
+                return invalidPyramid();
+            const auto& source = compiledGraph.resources.at(resourceUsagePlanIndices.at(inputs[0].resource));
+            const auto& target = compiledGraph.resources.at(resourceUsagePlanIndices.at(outputs[0].resource));
+            if (source.type != "texture2D" || source.format != "D32_SFLOAT" ||
+                source.hasFixedWidth || source.hasFixedHeight || source.widthValue != 1.0f ||
+                source.heightValue != 1.0f || !hasUsage(source, "sampled") ||
+                target.type != "texture2D" || target.format != "R32G32B32A32_SFLOAT" ||
+                target.hasFixedWidth || target.hasFixedHeight || target.widthValue != 1.0f ||
+                target.heightValue != 0.5f || !target.roundUpExtent || !target.initializeShaderRead ||
+                !hasUsage(target, "storage") || !hasUsage(target, "sampled"))
+                return invalidPyramid();
+            depthPyramidDeclared = true;
+            depthPyramidFresh = true;
+        }
         if (pass.type == RenderGraphPassType::FogComposite)
         {
             // 合成 pass 只允许写 sceneColor；fog volume 必须作为采样输入，
@@ -430,6 +515,44 @@ RuntimeResult<CompiledRenderGraph> RenderGraphCompiler::Compile(const nlohmann::
             }
         }
         pass.outputResources = std::move(outputResult.Value());
+
+        if (std::find(pass.inputResources.begin(), pass.inputResources.end(), "ssrDepthBounds") !=
+            pass.inputResources.end() && (!depthPyramidFresh || pass.type != RenderGraphPassType::PostProcess))
+        {
+            return RuntimeResult<CompiledRenderGraph>::Failure(MakeCompileError(
+                "RenderGraphCompiler.InvalidSsrDepthPyramid",
+                "SSR depth bounds must be current when sampled by a post-process pass.", pass.name));
+        }
+        for (const auto& output : pass.outputResources)
+        {
+            if (output.resource == "sceneDepth")
+                depthPyramidFresh = false;
+            if (output.resource == "ssrDepthBounds" && pass.type != RenderGraphPassType::SsrDepthPyramid)
+                return RuntimeResult<CompiledRenderGraph>::Failure(MakeCompileError(
+                    "RenderGraphCompiler.InvalidSsrDepthPyramid",
+                    "Only an SSR depth pyramid pass may write SSR depth bounds.", pass.name));
+            if (!compiledGraph.resources.at(resourceUsagePlanIndices.at(output.resource)).historySource.empty())
+                return invalidHistory(pass.name + ":" + output.resource);
+        }
+        for (const auto& input : pass.inputResources)
+        {
+            const auto& history = compiledGraph.resources.at(resourceUsagePlanIndices.at(input));
+            if (history.historySource.empty()) continue;
+            const auto& source = history.historySource;
+            const auto output = std::find_if(pass.outputResources.begin(), pass.outputResources.end(),
+                [&source](const auto& candidate) { return candidate.resource == source; });
+            const bool sourceIsAttachment = output != pass.outputResources.end();
+            const bool validSource = sourceIsAttachment
+                ? !pass.needMsaa && output->storeOp == "store"
+                : storedAttachments[source] &&
+                    std::find(pass.inputResources.begin(), pass.inputResources.end(), source) != pass.inputResources.end();
+            if (pass.type != RenderGraphPassType::PostProcess || !usedHistory.insert(input).second ||
+                !validSource)
+            {
+                return invalidHistory(pass.name + ":" + input);
+            }
+            pass.historyCopies.push_back({source, input, sourceIsAttachment});
+        }
 
         // 同一 pass 不能既把资源作为 sampled input，又把它作为 attachment。
         // 典型错误是 decal 直接采样 sceneDepth 同时把它写回；这种反馈环在
@@ -630,6 +753,7 @@ RuntimeResult<CompiledRenderGraph> RenderGraphCompiler::Compile(const nlohmann::
             const bool isStorageWritePass =
                 pass.type == RenderGraphPassType::AutoExposure ||
                 pass.type == RenderGraphPassType::ParticleSoftDepth ||
+                pass.type == RenderGraphPassType::SsrDepthPyramid ||
                 pass.type == RenderGraphPassType::VolumetricFog;
             if (isStorageWritePass)
                 AddBarrier(pass, output.resource, CompiledRenderGraphBarrierType::ShaderReadToStorage);
@@ -691,9 +815,11 @@ RuntimeResult<CompiledRenderGraph> RenderGraphCompiler::Compile(const nlohmann::
             const bool isStorageWritePass =
                 pass.type == RenderGraphPassType::AutoExposure ||
                 pass.type == RenderGraphPassType::ParticleSoftDepth ||
+                pass.type == RenderGraphPassType::SsrDepthPyramid ||
                 pass.type == RenderGraphPassType::VolumetricFog;
             previousResourceUses[output.resource] = isStorageWritePass
                 ? ResourcePreviousUse::Storage : ResourcePreviousUse::Attachment;
+            storedAttachments[output.resource] = !isStorageWritePass && output.storeOp == "store";
         }
 
         passNames.insert(pass.name);
@@ -701,6 +827,12 @@ RuntimeResult<CompiledRenderGraph> RenderGraphCompiler::Compile(const nlohmann::
         compiledGraph.passes.push_back(std::move(pass));
         ++passIndex;
     }
+
+    if (depthPyramidDeclared && previousResourceUses.at("ssrDepthBounds") != ResourcePreviousUse::Sampled)
+        return RuntimeResult<CompiledRenderGraph>::Failure(MakeCompileError(
+            "RenderGraphCompiler.InvalidSsrDepthPyramid",
+            "SSR depth atlas must end the frame in shader-read layout after a post-process consumer.",
+            "ssrDepthBounds"));
 
     const CompiledRenderGraphPass* exposurePass = nullptr;
     for (const auto& pass : compiledGraph.passes)

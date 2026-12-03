@@ -84,6 +84,7 @@ struct RenderScene
     ResolvedSceneWind resolvedWind;
     double windTimeSeconds = 0.0;
     int debugViewMode = 0;
+    bool frameHistoryAvailable = false;
 };
 
 } // namespace VL

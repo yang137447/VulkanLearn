@@ -104,6 +104,7 @@ struct alignas(16) UBOGlobal
     Eigen::Vector4f fogParams2 = Eigen::Vector4f::Zero();
     // 预留
     Eigen::Vector4f fogParams3 = Eigen::Vector4f::Zero();
+    alignas(16) uint32_t frameHistoryAvailable = 0;
 };
 
 static_assert(offsetof(SkyParametersGPU, sunDirectionIntensity) == 0, "SkyParametersGPU sunDirectionIntensity must match GLSL std140 layout");
@@ -129,6 +130,7 @@ static_assert(offsetof(UBOGlobal, fogParams0) == 1120, "UBOGlobal fogParams0 mus
 static_assert(offsetof(UBOGlobal, fogParams1) == 1136, "UBOGlobal fogParams1 must match GLSL std140 layout");
 static_assert(offsetof(UBOGlobal, fogParams2) == 1152, "UBOGlobal fogParams2 must match GLSL std140 layout");
 static_assert(offsetof(UBOGlobal, fogParams3) == 1168, "UBOGlobal fogParams3 must match GLSL std140 layout");
+static_assert(offsetof(UBOGlobal, frameHistoryAvailable) == 1184, "UBOGlobal frameHistoryAvailable must match GLSL std140 layout");
 static_assert(offsetof(UBOGlobal, skyParameters) + offsetof(SkyParametersGPU, sunDirectionIntensity) == 976, "UBOGlobal sunDirectionIntensity must match GLSL std140 layout");
 static_assert(offsetof(UBOGlobal, skyParameters) + offsetof(SkyParametersGPU, sunColorAngularRadius) == 992, "UBOGlobal sunColorAngularRadius must match GLSL std140 layout");
 static_assert(offsetof(UBOGlobal, skyParameters) + offsetof(SkyParametersGPU, zenithColor) == 1008, "UBOGlobal zenithColor must match GLSL std140 layout");
