@@ -122,6 +122,14 @@
             ]
         },
         {
+            "name": "volumetricCloudColor",
+            "format": "R16G16B16A16_SFLOAT",
+            "widthScale": 0.25,
+            "heightScale": 0.25,
+            "roundUpExtent": true,
+            "usage": ["colorAttachment", "sampled"]
+        },
+        {
             "name": "swapChain",
             "format": "R8G8B8A8_SRGB",
             "widthScale": 1,
@@ -1346,6 +1354,39 @@
                     "loadOp": "clear",
                     "storeOp": "store"
                 }
+            ]
+        },
+        {
+            "name": "volumetricCloud",
+            "type": "postProcess",
+            "needCreateMaterial": true,
+            "materialInstancePath": "Common/Materials/Pass/MI_volumetricCloud.json",
+            "pipelineState": {
+                "useVertexInput": false,
+                "depthTestEnable": false,
+                "depthWriteEnable": false
+            },
+            "input": [{"resource": "sceneDepth", "binding": 0}],
+            "output": [{"resource": "volumetricCloudColor", "loadOp": "clear", "storeOp": "store"}]
+        },
+        {
+            "name": "aerialPerspective",
+            "type": "postProcess",
+            "needCreateMaterial": true,
+            "materialInstancePath": "Common/Materials/Pass/MI_aerialPerspective.json",
+            "pipelineState": {
+                "useVertexInput": false,
+                "depthTestEnable": false,
+                "depthWriteEnable": false,
+                "depthCompareOp": "less"
+            },
+            "input": [
+                {"resource": "sceneColorCopy", "binding": 0},
+                {"resource": "sceneDepth", "binding": 1},
+                {"resource": "volumetricCloudColor", "binding": 2}
+            ],
+            "output": [
+                {"resource": "sceneColor", "loadOp": "load", "storeOp": "store"}
             ]
         },
         {

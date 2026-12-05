@@ -36,11 +36,13 @@ struct FogSettings
     float anisotropy = 0.5f;
     // 散射强度缩放；0 等于关闭。
     float intensity = 1.0f;
+    float skyAtmosphereContribution = 0.0f;
 };
 
 inline bool IsFogEnabled(const FogSettings& fog)
 {
-    return fog.enabled && fog.density > 0.0f && fog.intensity > 0.0f;
+    return fog.enabled && fog.density > 0.0f &&
+        (fog.intensity > 0.0f || fog.skyAtmosphereContribution > 0.0f);
 }
 
 // 深度层使用指数分布：近处层密、远处层疏。near/far 是相机裁剪面（cm），
@@ -204,6 +206,9 @@ inline FogSettings ParseFogSettingsJson(const nlohmann::json& node)
         ? FogSettingsJson::RequireFinite(
               node, "intensity", 0.0f, 1000.0f)
         : 1.0f;
+    if (node.contains("skyAtmosphereContribution"))
+        fog.skyAtmosphereContribution = FogSettingsJson::RequireFinite(
+            node, "skyAtmosphereContribution", 0.0f, 16.0f);
     return fog;
 }
 

@@ -9,6 +9,7 @@
 #include "render/lighting/physicalLighting.h"
 #include "world/decalResponse.h"
 #include "world/environmentType.h"
+#include "world/skyAtmosphereSettings.h"
 #include "world/localLightShadowSettings.h"
 #include "render/volumetricFog/volumetricFogSettings.h"
 #include "world/worldWind.h"
@@ -164,6 +165,8 @@ inline void ValidateSceneAssetJson(const nlohmann::json& scene)
             if (!environment.is_object()) throw std::invalid_argument("environment must be object");
             const auto environmentType = ParseEnvironmentType(environment.at("type").get<std::string>());
             ValidateSceneEnvironmentJson(environment);
+            if (environmentType == EnvironmentType::SkyAtmosphere)
+                (void)ReadSkyAtmosphereSettings(environment);
             if (environment.contains("intensity"))
                 ReadPhysicalNumber(environment, "intensity", 0, std::numeric_limits<float>::max());
             if (environmentType == EnvironmentType::Hdri &&

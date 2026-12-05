@@ -6,6 +6,7 @@
 #include "sceneNode.h"
 #include "world/loading/worldLoader.h"
 #include "world/localLightShadowSettings.h"
+#include "world/skyAtmosphereSettings.h"
 #include "world/worldBuildPlan.h"
 #include "world/loading/terrainCollisionInstances.h"
 #include "render/lighting/physicalLighting.h"
@@ -176,6 +177,22 @@ WorldEnvironment BuildEnvironment(const nlohmann::json& node)
     environment.intensity = config.value("intensity", 1.0f);
     environment.hdrPath = config.value("hdrPath", std::string());
     environment.skyParameters = BuildSkyParameters(config);
+    if (environment.type == EnvironmentType::SkyAtmosphere)
+    {
+        const auto sky = ReadSkyAtmosphereSettings(config);
+        const auto sunDirection = SkyAtmosphereSunDirection(sky);
+        environment.skyParameters.sunDirectionIntensity.head<3>() = sunDirection;
+        environment.atmosphereLighting = sky.lighting;
+        environment.clouds = sky.clouds;
+        environment.atmosphereTimeHours = sky.timeOfDayHours;
+        environment.atmospherePublishedHour = sky.timeOfDayHours.value_or(0.0);
+        environment.atmosphereLatitudeRadians = sky.latitudeRadians;
+        environment.celestialSite = sky.celestialSite;
+        environment.skyParameters.cloudControls.w() = sky.nightSky ? 1.0f : 0.0f;
+        environment.skyParameters.cloudControls.x() = sky.aerialPerspective ? 1.0f : 0.0f;
+        if (sky.lighting)
+            environment.atmosphereSunTransmittance = SkyAtmosphereGroundTransmittance(sunDirection.y());
+    }
     // fog 缺失时保持 FogSettings 默认值（enabled=false），旧场景行为不变。
     if (config.contains("fog"))
     {
@@ -508,10 +525,15 @@ RuntimeResult<std::shared_ptr<World>> WorldBuilder::BuildFromLoadedScene(
             world->AddTerrainCollisionInstance(std::move(instance));
         }
 
-        if (primaryDirectionalLight)
+        if (primaryDirectionalLight && environment.type != EnvironmentType::SkyAtmosphere)
             SyncEnvironmentWithPrimaryDirectionalLight(environment, *primaryDirectionalLight);
 
+        if (environment.type == EnvironmentType::SkyAtmosphere)
+            environment.skyParameters.cloudControls.y() =
+                SkyAtmosphereAltitudeKm(world->GetCamera()->GetPosition().y());
         world->SetEnvironment(environment);
+        if (environment.celestialSite)
+            world->SetAtmosphereTime(*environment.atmosphereTimeHours);
         world->SetWind(wind);
         world->SetCsmSettings(std::move(csmSettings));
 

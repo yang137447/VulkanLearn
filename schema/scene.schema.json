@@ -52,6 +52,9 @@
                     },
                     {
                         "$ref": "#/$defs/environmentObject"
+                    },
+                    {
+                        "$ref": "#/$defs/windObject"
                     }
                 ]
             }
@@ -829,6 +832,7 @@
                             "enum": [
                                 "none",
                                 "proceduralSky",
+                                "skyAtmosphere",
                                 "hdri"
                             ],
                             "description": "none 不产生 IBL，实时 descriptor 仍绑定既有资源但照明强度为零且跳过天空；proceduralSky 用 skyParameters 程序化生成；hdri 从 hdrPath 加载。"
@@ -849,6 +853,56 @@
                         },
                         "skyParameters": {
                             "$ref": "#/$defs/skyParameters"
+                        },
+                        "fog": {
+                            "type": "object",
+                            "properties": {
+                                "enabled": {"type": "boolean"},
+                                "density": {"type": "number", "minimum": 0, "maximum": 10},
+                                "heightFalloff": {"type": "number", "minimum": 0, "maximum": 10},
+                                "baseHeight": {"type": "number", "minimum": -1000000, "maximum": 1000000},
+                                "albedo": {"type": "array", "minItems": 3, "maxItems": 3, "items": {"type": "number", "minimum": 0, "maximum": 16}},
+                                "anisotropy": {"type": "number", "minimum": -0.95, "maximum": 0.95},
+                                "intensity": {"type": "number", "minimum": 0, "maximum": 1000},
+                                "skyAtmosphereContribution": {"type": "number", "minimum": 0, "maximum": 16, "default": 0}
+                            }
+                        },
+                        "atmosphere": {
+                            "type": "object",
+                            "properties": {
+                                "timeOfDayHours": {"type": "number", "minimum": 0, "exclusiveMaximum": 24},
+                                "latitudeDegrees": {"type": "number", "minimum": -90, "maximum": 90, "default": 35},
+                                "longitudeDegrees": {"type": "number", "minimum": -180, "maximum": 180},
+                                "utcDate": {"type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"},
+                                "nightSky": {"type": "boolean", "default": true},
+                                "clouds": {
+                                    "type": "object",
+                                    "properties": {
+                                        "baseKm": {"type": "number", "minimum": 0.1, "maximum": 12},
+                                        "thicknessKm": {"type": "number", "minimum": 0.1, "maximum": 6},
+                                        "coverage": {"type": "number", "minimum": 0, "maximum": 1},
+                                        "extinctionPerKm": {"type": "number", "minimum": 0, "maximum": 16},
+                                        "groundShadows": {"type": "boolean", "default": false}
+                                    }
+                                },
+                                "sunElevationDegrees": {"type": "number", "minimum": -90, "maximum": 90, "default": 45},
+                                "sunAzimuthDegrees": {"type": "number", "minimum": -180, "maximum": 180, "default": 0},
+                                "multiScattering": {"type": "boolean", "default": false},
+                                "lighting": {"type": "boolean", "default": false},
+                                "aerialPerspective": {"type": "boolean", "default": false}
+                            },
+                            "allOf": [
+                                {
+                                    "if": {"required": ["timeOfDayHours"]},
+                                    "then": {"not": {"anyOf": [{"required": ["sunElevationDegrees"]}, {"required": ["sunAzimuthDegrees"]}]}},
+                                    "else": {"not": {"anyOf": [{"required": ["latitudeDegrees"]}, {"required": ["utcDate"]}, {"required": ["longitudeDegrees"]}]}}
+                                },
+                                {
+                                    "if": {"required": ["utcDate"]},
+                                    "then": {"required": ["longitudeDegrees"]},
+                                    "else": {"not": {"required": ["longitudeDegrees"]}}
+                                }
+                            ]
                         }
                     },
                     "required": [
@@ -862,6 +916,27 @@
                 "type",
                 "environment"
             ]
+        },
+        "windObject": {
+            "type": "object",
+            "properties": {
+                "name": {"type": "string", "minLength": 1},
+                "type": {"const": "wind"},
+                "direction": {"$ref": "#/$defs/vec3"},
+                "strength": {"type": "number", "minimum": 0},
+                "gust": {
+                    "type": "object",
+                    "properties": {
+                        "amplitude": {"type": "number", "minimum": 0, "maximum": 1},
+                        "frequency": {"type": "number", "minimum": 0},
+                        "turbulence": {"type": "number", "minimum": 0, "maximum": 1}
+                    },
+                    "required": ["amplitude", "frequency", "turbulence"],
+                    "additionalProperties": false
+                }
+            },
+            "required": ["name", "type", "direction", "strength"],
+            "additionalProperties": false
         },
         "skyParameters": {
             "type": "object",

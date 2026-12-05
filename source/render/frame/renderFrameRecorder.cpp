@@ -277,13 +277,23 @@ void RenderFrameRecorder::UpdateGlobalUBOWithProjectionTransform(
     // environmentSH 由 GPU 在环境代际 commit 时广播，常规 CPU 上传会跳过该区间。
     ubo.debugViewMode =
         RenderViewModeToDebugViewMode(renderScene.debugViewMode);
-    ubo.environmentIntensity = renderScene.environment.intensity;
-    ubo.environmentType = renderScene.environment.type == VL::EnvironmentType::ProceduralSky ? 1 : 0;
+    const bool atmosphere = renderScene.environment.type == VL::EnvironmentType::SkyAtmosphere;
+    ubo.environmentIntensity = atmosphere && !renderScene.environment.atmosphereLighting
+        ? 0.0f : renderScene.environment.intensity;
+    ubo.environmentType = VL::EnvironmentShaderType(renderScene.environment.type);
     ubo.skyParameters = renderScene.environment.skyParameters;
+    if (atmosphere)
+        ubo.skyParameters.sunDirectionIntensity.w() = renderScene.environment.intensity;
+    const auto& clouds = renderScene.environment.clouds;
+    ubo.cloudLayer = Eigen::Vector4f(clouds.baseKm, clouds.thicknessKm, clouds.coverage, clouds.extinctionPerKm);
+    const float windDistanceKm = static_cast<float>(renderScene.windTimeSeconds * renderScene.wind.strength * 1e-5);
+    ubo.cloudDrift.x() = renderScene.wind.direction.x() * windDistanceKm;
+    ubo.cloudDrift.y() = renderScene.wind.direction.z() * windDistanceKm;
     // 体积雾参数跟随冻结场景快照；enabled=0 时 compute 仍会写零值，
     // 保证 fog texture 不含上一帧残留。
     const VL::FogSettings& fog = renderScene.environment.fog;
-    const bool fogEnabled = VL::IsFogEnabled(fog);
+    const float skyFogContribution = atmosphere ? fog.skyAtmosphereContribution : 0.0f;
+    const bool fogEnabled = VL::IsFogEnabled(fog) && (fog.intensity > 0.0f || skyFogContribution > 0.0f);
     ubo.fogParams0 = Eigen::Vector4f(
         fog.density, fog.heightFalloff, fog.baseHeight, fog.anisotropy);
     ubo.fogParams1 = Eigen::Vector4f(
@@ -293,7 +303,7 @@ void RenderFrameRecorder::UpdateGlobalUBOWithProjectionTransform(
         camera.clipFar,
         static_cast<float>(VL::kMaxVolumetricFogLayers),
         fogEnabled ? 1.0f : 0.0f);
-    ubo.fogParams3 = Eigen::Vector4f::Zero();
+    ubo.fogParams3 = Eigen::Vector4f(skyFogContribution, 0.0f, 0.0f, 0.0f);
     const float renderWidth = static_cast<float>(std::max(viewportWidth, 1u));
     const float renderHeight = static_cast<float>(std::max(viewportHeight, 1u));
     ubo.viewportParams = Eigen::Vector4f(
@@ -439,9 +449,13 @@ void RenderFrameRecorder::UpdateShadowGlobalUBO(
     // environmentSH 由 GPU 在环境代际 commit 时广播，常规 CPU 上传会跳过该区间。
     ubo.debugViewMode =
         RenderViewModeToDebugViewMode(renderScene.debugViewMode);
-    ubo.environmentIntensity = renderScene.environment.intensity;
-    ubo.environmentType = renderScene.environment.type == VL::EnvironmentType::ProceduralSky ? 1 : 0;
+    const bool atmosphere = renderScene.environment.type == VL::EnvironmentType::SkyAtmosphere;
+    ubo.environmentIntensity = atmosphere && !renderScene.environment.atmosphereLighting
+        ? 0.0f : renderScene.environment.intensity;
+    ubo.environmentType = VL::EnvironmentShaderType(renderScene.environment.type);
     ubo.skyParameters = renderScene.environment.skyParameters;
+    if (atmosphere)
+        ubo.skyParameters.sunDirectionIntensity.w() = renderScene.environment.intensity;
     // 阴影 pass 不消费体积雾；显式清零，避免把未初始化字段上传。
     ubo.fogParams0 = Eigen::Vector4f::Zero();
     ubo.fogParams1 = Eigen::Vector4f::Zero();

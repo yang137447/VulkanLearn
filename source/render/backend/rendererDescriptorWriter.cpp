@@ -137,7 +137,10 @@ bool BuildRendererDescriptorWrite(
     {
         const RendererResourceCache& resourceCache =
             RequireRendererDescriptorResourceCache(*inputs.descriptorContext, "RendererDescriptorWriter");
-        const std::shared_ptr<Texture> texture = resourceCache.GetGlobalTexture(update.resourceName);
+        auto texture = resourceCache.GetGlobalTexture(update.resourceName);
+        if (!texture && (update.resourceName == "atmosphereSkyView" ||
+                        update.resourceName == "atmosphereTransmittance"))
+            texture = resourceCache.GetGlobalTexture("brdfLut");
         if (texture == nullptr)
         {
             return false;

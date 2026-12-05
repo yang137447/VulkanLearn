@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <mutex>
 #include <optional>
@@ -8,6 +9,7 @@
 #include <string_view>
 #include <unordered_map>
 #include <set>
+#include <vulkan/vulkan.hpp>
 
 #include "render/resource/tressfxGeometryCache.h"
 #include "render/resource/terrainCompositedWorldBindings.h"
@@ -23,6 +25,7 @@ namespace VL
 class RendererObjectResourceEntry;
 struct TerrainStreamingState;
 struct WorldWind;
+using AtmosphereFrameBake = std::function<void(vk::CommandBuffer, float, float, bool, bool)>;
 
 // Renderer-side CPU resource cache. Global resources survive world reloads;
 // world-local resources are prepared in isolated candidate packages and retired
@@ -34,6 +37,7 @@ public:
     {
         uint64_t ownerGeneration = 0;
         std::unordered_map<std::string, std::shared_ptr<Texture>> worldTextures;
+        AtmosphereFrameBake atmosphereFrameBake;
         uint64_t worldTextureRevision = 0;
         DescriptorBindingSnapshot descriptorBindings;
         WorldDescriptorBudget descriptorBudget;
@@ -125,6 +129,7 @@ public:
 
     void BindGlobalTexture(std::string bindingName, std::shared_ptr<Texture> texture);
     void BindWorldTexture(std::string bindingName, std::shared_ptr<Texture> texture);
+    void BindAtmosphereFrameBake(AtmosphereFrameBake bake);
     // Descriptor code still asks for global-set texture bindings. The binding
     // may point to a process-global texture such as BRDF LUT or a world-local
     // texture such as the active environment cubemap.

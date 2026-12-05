@@ -1115,6 +1115,52 @@ void RuntimeCommandExecutor::ExecuteCommand(
         renderSystem.SetEnvironmentIntensity(command.floatValue);
         diagnostics.ReportInfo("Environment intensity set to " + std::to_string(command.floatValue));
         break;
+    case RuntimeCommandType::ControlAtmosphereClock:
+    {
+        const auto& world = worldManager.GetActiveWorld();
+        if (!world || !world->GetEnvironment().atmosphereTimeHours)
+        {
+            diagnostics.ReportWarning("Time of day requires an authored atmosphere.timeOfDayHours.");
+            break;
+        }
+        const double value = command.floatValue;
+        if (command.stringValue == "set")
+        {
+            if (!(value >= 0.0 && value < 24.0))
+            {
+                diagnostics.ReportWarning("Time of day hour must be in [0, 24).");
+                break;
+            }
+            world->SetAtmosphereTime(value);
+        }
+        else if (command.stringValue == "play")
+        {
+            if (!(value > 0.0 && value <= 0.25))
+            {
+                diagnostics.ReportWarning("Time of day rate must be in (0, 0.25] hours/second.");
+                break;
+            }
+            world->SetAtmosphereClockRate(value);
+        }
+        else if (command.stringValue == "pause")
+        {
+            world->SetAtmosphereClockRate(0.0);
+            world->SetAtmosphereTime(*world->GetEnvironment().atmosphereTimeHours);
+        }
+        const auto& environment = world->GetEnvironment();
+        diagnostics.ReportInfo("Time of day: hour=" + std::to_string(*environment.atmosphereTimeHours) +
+            " rate=" + std::to_string(environment.atmosphereHoursPerSecond));
+        if (environment.celestialSite)
+        {
+            const char* primary = !environment.atmosphereLighting ? "disabled" :
+                !environment.celestialKeyLux ? "sun" :
+                *environment.celestialKeyLux > 0.0f ? "moon" : "none";
+            diagnostics.ReportInfo("Celestial: dayOffset=" + std::to_string(environment.celestialDayOffset) +
+                " illuminatedFraction=" + std::to_string(environment.skyParameters.horizonColor.w()) +
+                " primary=" + primary);
+        }
+        break;
+    }
     case RuntimeCommandType::SetSunIntensity:
     {
         const std::shared_ptr<World>& activeWorld =

@@ -191,6 +191,26 @@ LightSnapshot BuildDirectionalLightSnapshot(
     snapshot.position = light.GetPosition();
     snapshot.direction = light.GetForwardVector();
     snapshot.worldToLight = CommonFunction::RotationToMatrix(light.GetRotation()).block<3, 3>(0, 0).transpose();
+    const auto& environment = world.GetEnvironment();
+    if (environment.type == EnvironmentType::SkyAtmosphere && environment.atmosphereLighting &&
+        world.GetPrimaryDirectionalLight().get() == &light)
+    {
+        snapshot.solarCloudShadow = environment.clouds.groundShadows && !environment.celestialKeyLux;
+        if (environment.celestialSite)
+        {
+            snapshot.direction = -environment.celestialKeyDirection;
+            snapshot.color = snapshot.color.cwiseProduct(environment.celestialKeyTransmittance);
+            if (environment.celestialKeyLux)
+                snapshot.intensity = *environment.celestialKeyLux;
+        }
+        else
+        {
+            snapshot.direction = -environment.skyParameters.sunDirectionIntensity.head<3>();
+            snapshot.color = snapshot.color.cwiseProduct(environment.atmosphereSunTransmittance);
+        }
+        snapshot.worldToLight = Eigen::Quaternionf::FromTwoVectors(Eigen::Vector3f(0, 0, -1),
+            snapshot.direction).toRotationMatrix().transpose();
+    }
     return snapshot;
 }
 
@@ -263,6 +283,8 @@ EnvironmentSnapshot BuildEnvironmentSnapshot(
     snapshot.intensity = environment.type == EnvironmentType::None
         ? 0.0f : environment.intensity * desc.environmentIntensity;
     snapshot.skyParameters = environment.skyParameters;
+    snapshot.clouds = environment.clouds;
+    snapshot.atmosphereLighting = environment.atmosphereLighting;
     // 体积雾是渲染期效果，不随全局环境强度缩放；由 fog.intensity 单独控制。
     snapshot.fog = environment.fog;
 
@@ -611,9 +633,17 @@ RuntimeResult<WorldSnapshot> WorldSnapshotBuilder::Build(
         world.GetSquareAreaLights().size() + world.GetScriptLights().size();
     snapshot.lights.reserve(lightCount);
 
+    const auto& environment = world.GetEnvironment();
+    const auto* atmosphereSun = environment.type == EnvironmentType::SkyAtmosphere &&
+        environment.atmosphereLighting ? world.GetPrimaryDirectionalLight().get() : nullptr;
     for (const auto& [lightName, light] : world.GetDirectionalLights())
     {
         if (!light->IsVisible()) continue;
+        if (light.get() == atmosphereSun)
+        {
+            snapshot.lights.insert(snapshot.lights.begin(), BuildDirectionalLightSnapshot(world, lightName, *light));
+            continue;
+        }
         snapshot.lights.push_back(BuildDirectionalLightSnapshot(world, lightName, *light));
     }
     for (const auto& [lightName, light] : world.GetPointLights())

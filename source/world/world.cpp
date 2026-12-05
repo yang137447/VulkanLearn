@@ -11,6 +11,7 @@
 #include "commonFunction.h"
 #include "sceneNode.h"
 #include "world/meshSceneObjectIdentity.h"
+#include "world/skyAtmosphereSettings.h"
 #include "script/scriptScene.h"
 #include "world/scriptTemplateExtension.h"
 #include "animation/skeletalPlayback.h"
@@ -512,6 +513,65 @@ void World::UpdateScriptCamera(const nlohmann::json& states)
 void World::SetEnvironment(WorldEnvironment environment)
 {
     this->environment = std::move(environment);
+}
+
+void World::SetAtmosphereTime(double hours)
+{
+    if (!environment.atmosphereTimeHours)
+        return;
+    environment.atmosphereTimeHours = hours;
+    environment.atmospherePublishedHour = hours;
+    SkyAtmosphereSettings sky{};
+    if (environment.celestialSite)
+    {
+        const auto state = ResolveCelestialState(*environment.celestialSite, hours, environment.celestialDayOffset);
+        sky.elevation = state.sunElevation;
+        sky.azimuth = state.sunAzimuth;
+        auto& gpu = environment.skyParameters;
+        gpu.sunColorAngularRadius.w() = state.sunRadius;
+        gpu.zenithColor = Eigen::Vector4f(state.moonDirection.x(), state.moonDirection.y(),
+            state.moonDirection.z(), state.moonRadius);
+        gpu.horizonColor = Eigen::Vector4f(state.moonToSun.x(), state.moonToSun.y(),
+            state.moonToSun.z(), state.illuminatedFraction);
+        gpu.cloudControls.z() = 1.0f;
+        gpu.sunColorAngularRadius.head<3>() = state.equatorialToWorld.col(0);
+        gpu.groundColor.head<3>() = state.equatorialToWorld.col(1);
+        gpu.scatteringControls.head<3>() = state.equatorialToWorld.col(2);
+        gpu.scatteringControls.w() = state.moonLux;
+        const bool sunVisible = state.sunElevation + state.sunRadius > 0.0f;
+        environment.celestialKeyDirection = sunVisible ? SkyAtmosphereSunDirection(sky) : state.moonDirection;
+        environment.celestialKeyTransmittance =
+            SkyAtmosphereGroundTransmittance(std::max(0.0f, environment.celestialKeyDirection.y()));
+        environment.celestialKeyLux = sunVisible ? std::optional<float>{} :
+            std::optional<float>{state.moonDirection.y() > 0.0f && state.moonLux >= 0.001f ? state.moonLux : 0.0f};
+    }
+    else
+        ResolveSkyAtmosphereSolarTime(sky, hours, environment.atmosphereLatitudeRadians);
+    const auto direction = SkyAtmosphereSunDirection(sky);
+    environment.skyParameters.sunDirectionIntensity.head<3>() = direction;
+    if (environment.atmosphereLighting)
+        environment.atmosphereSunTransmittance = SkyAtmosphereGroundTransmittance(direction.y());
+}
+
+void World::SetAtmosphereClockRate(double hoursPerSecond)
+{
+    environment.atmosphereHoursPerSecond = hoursPerSecond;
+}
+
+void World::AdvanceAtmosphereClock(double deltaSeconds)
+{
+    if (!environment.atmosphereTimeHours || environment.atmosphereHoursPerSecond == 0.0)
+        return;
+    const double unwrapped = *environment.atmosphereTimeHours + deltaSeconds * environment.atmosphereHoursPerSecond;
+    const double hours = std::fmod(unwrapped, 24.0);
+    if (environment.celestialSite && unwrapped >= 24.0)
+        ++environment.celestialDayOffset;
+    environment.atmosphereTimeHours = hours;
+    double elapsed = hours - environment.atmospherePublishedHour;
+    if (elapsed < 0.0)
+        elapsed += 24.0;
+    if (elapsed >= 1.0 / 60.0)
+        SetAtmosphereTime(hours);
 }
 
 void World::SetWind(WorldWind wind)

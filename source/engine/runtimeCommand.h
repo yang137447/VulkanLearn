@@ -79,6 +79,7 @@ enum class RuntimeCommandType
     ImpactGlassPane,
     FireProjectile,
     SetEnvironmentIntensity,
+    ControlAtmosphereClock,
     SetSunIntensity,
     // 逐 actor 可见性：stringValue 是大纲的稳定身份（"mesh|Sphere_01"、
     // "directionalLight|Sun_Light"），intValue 是 0/1。身份在执行端解析并核对，

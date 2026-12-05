@@ -77,6 +77,9 @@ private:
     void CreateCompositeDescriptors(
         RendererBackendVulkan& backend,
         RenderGraph& graph);
+    void RefreshCompositeSky(
+        RendererBackendVulkan& backend,
+        const RendererDescriptorContext& descriptorContext);
     void DestroyDescriptorState(RendererBackendVulkan& backend);
     void DestroyPipelines();
 

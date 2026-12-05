@@ -7,6 +7,16 @@ VulkanLearn 的 DebugConsole 通过 `CommandBus` 投递调试意图，EngineLoop
 并在后续帧输出结构化终态；需要编辑器 runtime。协议与 headless 调用见
 [资产修改接口](asset-modify-api.md)。
 
+## Time Of Day
+
+Only `skyAtmosphere` scenes with an authored `atmosphere.timeOfDayHours` have a runtime clock.
+It starts paused and changes only the active World; it does not edit scene files.
+
+- `timeofday` or `timeofday status`: report hour and playback rate; dated atmospheres use UTC and also report day offset, lunar illuminated fraction and primary light selection.
+- `timeofday set <hour>`: jump to an hour in `[0, 24)` without changing playback rate.
+- `timeofday play <hours-per-second>`: run forward at a rate in `(0, 0.25]`, wrapping at midnight.
+- `timeofday pause`: freeze and publish the current hour.
+
 ## Camera
 
 ```text

@@ -159,6 +159,18 @@ TEST(VolumetricFogSettings, ParsesAuthoredValues)
     EXPECT_TRUE(VL::IsFogEnabled(fog));
 }
 
+TEST(VolumetricFogSettings, SkyContributionCanEnableFogWithoutLocalScattering)
+{
+    const auto fog = VL::ParseFogSettingsJson({
+        {"density", 0.00012},
+        {"intensity", 0.0},
+        {"skyAtmosphereContribution", 1.0}});
+    EXPECT_FLOAT_EQ(1.0f, fog.skyAtmosphereContribution);
+    EXPECT_TRUE(VL::IsFogEnabled(fog));
+    EXPECT_THROW(VL::ParseFogSettingsJson({{"skyAtmosphereContribution", -1.0}}),
+        std::invalid_argument);
+}
+
 TEST(VolumetricFogSettings, RejectsInvalidAuthoring)
 {
     EXPECT_THROW(

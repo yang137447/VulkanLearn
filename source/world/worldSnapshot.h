@@ -22,6 +22,7 @@
 #include "render/camera/cameraExposure.h"
 #include "scene/placementBinding.h"
 #include "world/worldWind.h"
+#include "world/volumetricCloudSettings.h"
 
 namespace VL
 {
@@ -127,6 +128,7 @@ struct LightSnapshot
     // 局部光阴影：castShadows 由场景作者开启；shadowSlice/shadowFar 是
     // RenderSystem 每帧按重要性分配的运行时值，不写回 World。
     bool castShadows = false;
+    bool solarCloudShadow = false;
     uint32_t shadowSlice = 0;
     float shadowFar = 0.0f;
     float shadowBias = 2.0f;
@@ -140,6 +142,8 @@ struct EnvironmentSnapshot
     ResourceHandle brdfLut;
     float intensity = 1.0f;
     SkyParametersGPU skyParameters;
+    VolumetricCloudSettings clouds;
+    bool atmosphereLighting = false;
     // 体积雾作者参数；enabled=false 表示该场景不启用体积雾。
     FogSettings fog;
 };

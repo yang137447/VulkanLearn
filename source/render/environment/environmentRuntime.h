@@ -3,6 +3,7 @@
 #include <cstdint>
 #include <memory>
 #include <mutex>
+#include <optional>
 
 #include <vulkan/vulkan.hpp>
 
@@ -62,14 +63,20 @@ public:
 
     // 帧命令成功提交 / 被丢弃的显式边界，转发给 environmentGpuTimer。
     // 丢弃的帧必须作废本帧 query，避免下一次复用 image 读取未写入的槽位。
-    void FrameSubmitted() noexcept { environmentGpuTimer.FrameSubmitted(); }
-    void AbandonFrameQueries() noexcept { environmentGpuTimer.AbortFrame(); }
+    void FrameSubmitted() noexcept;
+    void AbandonFrameQueries() noexcept;
 
 private:
     EnvironmentGpuTimer environmentGpuTimer;
     EnvironmentUpdateScheduler environmentUpdateScheduler;
     EnvironmentUpdateState environmentUpdateState;
     std::shared_ptr<Texture> environmentUpdateSourceCube;
+    std::optional<Eigen::Vector3f> submittedSkySun;
+    std::optional<Eigen::Vector3f> submittedCubeSun;
+    std::optional<Eigen::Vector3f> recordedSkySun;
+    std::optional<Eigen::Vector3f> recordedCubeSun;
+    uint64_t atmosphereCubeGeneration = 0;
+    bool recordedAtmosphereFrame = false;
     mutable std::mutex environmentDiagnosticsMutex;
     EnvironmentUpdateDiagnostics environmentDiagnostics;
 };

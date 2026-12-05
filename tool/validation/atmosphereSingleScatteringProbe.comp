@@ -1,0 +1,20 @@
+#version 450
+#extension GL_GOOGLE_include_directive : require
+
+#include "common/atmosphereSingleScattering.glsl"
+
+layout(local_size_x = 1) in;
+layout(std430, set = 0, binding = 0) buffer ProbeData
+{
+    vec4 values[];
+};
+
+void main()
+{
+    uint index = gl_GlobalInvocationID.x * 3;
+    vec4 inputData = values[index];
+    const int steps = 512;
+    values[index + 1] = vec4(AtmosphereIntegrateSunTransmittance(inputData.x, inputData.z, steps), 1.0);
+    values[index + 2] = vec4(AtmosphereIntegrateSingleScattering(
+        inputData.x, inputData.y, inputData.z, inputData.w, steps), 1.0);
+}

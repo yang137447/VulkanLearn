@@ -616,6 +616,17 @@ RendererResourceLoadCoordinator::LoadRendererResources(
 
     environmentLoader.LoadGlobalResources();
 
+    float skyCameraHeightCm = 0.0f;
+    const auto& sceneObjects = worldBuildPlan.sceneJson.at("objects");
+    for (auto object = sceneObjects.rbegin(); object != sceneObjects.rend(); ++object)
+    {
+        if (object->value("type", std::string()) == "camera")
+        {
+            skyCameraHeightCm = JsonParser::ParseValue<Eigen::Vector3f>(object->at("position")).y();
+            break;
+        }
+    }
+
     // Load pass materials before scene meshes so descriptor setup can reference
     // render graph pass material instances.
     materialLoader.LoadPassMaterials();
@@ -719,7 +730,7 @@ RendererResourceLoadCoordinator::LoadRendererResources(
         else if (type == "environment")
         {
             if (!loadContext.offlineOnly)
-                environmentLoader.LoadEnvironmentObject(obj);
+                environmentLoader.LoadEnvironmentObject(obj, skyCameraHeightCm);
         }
         else if (type == "blueprintInstance")
         {

@@ -199,7 +199,7 @@ LightGPU BuildLightGPU(const LightSnapshot& light)
         light.direction.x(),
         light.direction.y(),
         light.direction.z(),
-        0.0f);
+        light.solarCloudShadow ? 1.0f : 0.0f);
     gpuLight.coneAngleOuterInnerPadPad = Eigen::Vector4f(
         light.coneAngleOuter,
         light.coneAngleInner,

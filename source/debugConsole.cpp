@@ -170,6 +170,7 @@ void DebugConsole::PrintHelp() const
     std::cout << "  hair set <objectName> <field> <value...> - override one live simulation parameter (GPU only)\n";
     std::cout << "  offline <on|off|samples N|bounces N|seed N|lightSamples N|aov MODE|exposure X|pause|resume|stop|restart|export>\n";
     std::cout << "  environment <value> - set unified sky and IBL intensity\n";
+    std::cout << "  timeofday [status | set <hour> | play <hours/second> | pause]\n";
     std::cout << "  screenshot [file.bmp] - capture the presented swapchain image\n";
     std::cout << "  particledump [file.json] [maxPerEmitter] - read back GPU particle pools into Generated/ParticleDumps\n";
     std::cout << "  particlestats - print last frame particle emitter/draw/sort budget plus particle pass GPU ms\n";

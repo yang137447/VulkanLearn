@@ -10,6 +10,25 @@ layout(location = 0) out vec4 outColor;
 
 layout(set = 0, binding = 1) uniform sampler2DArray fogVolume;
 layout(set = 0, binding = 2) uniform sampler2D sceneDepth;
+layout(set = 0, binding = 3) uniform sampler2D distantSkyLight;
+
+float ExponentialHeightFogOpacity(vec3 worldOffset)
+{
+    float density = uboVP.fogParams0.x * 0.01;
+    float falloff = uboVP.fogParams0.y * 0.01;
+    float startExponent = -falloff * (uboVP.cameraPosition.y - uboVP.fogParams0.z);
+    float heightDelta = falloff * worldOffset.y;
+    float meanDensity;
+    if (abs(heightDelta) < 0.001)
+        meanDensity = exp(clamp(startExponent, -80.0, 40.0)) * (1.0 - 0.5 * heightDelta);
+    else
+    {
+        float denseEnd = max(startExponent, startExponent - heightDelta);
+        meanDensity = exp(clamp(denseEnd, -80.0, 40.0)) *
+            (1.0 - exp(-abs(heightDelta))) / abs(heightDelta);
+    }
+    return 1.0 - exp(-min(density * length(worldOffset) * meanDensity, 80.0));
+}
 
 float FogSliceCoordinate(float viewDepthCm, float nearCm, float farCm,
     float layerCount)
@@ -47,5 +66,17 @@ void main()
     // 相邻层线性插值：两者都存的是“从相机累计到该层”的结果，
     // 因而插值近似等于在像素真实深度处截断积分。
     vec4 fog = mix(fog0, fog1, clamp(fraction, 0.0, 1.0));
-    outColor = vec4(max(fog.rgb, vec3(0.0)), clamp(fog.a, 0.0, 1.0));
+    float opacity = clamp(fog.a, 0.0, 1.0);
+    vec3 scattering = max(fog.rgb, vec3(0.0));
+    if (uboVP.environmentType == 2 && uboVP.fogParams3.x > 0.0 && uboVP.fogParams2.w > 0.5)
+    {
+        if (uboVP.fogParams1.w <= 0.0)
+        {
+            vec3 worldOffset = mat3(uboVP.invView) * (sceneView.xyz / sceneView.w);
+            opacity = ExponentialHeightFogOpacity(worldOffset);
+        }
+        vec3 skyAmbient = texelFetch(distantSkyLight, ivec2(0), 0).rgb * uboVP.sunDirectionIntensity.w;
+        scattering += skyAmbient * (opacity * uboVP.fogParams3.x);
+    }
+    outColor = vec4(scattering, opacity);
 }

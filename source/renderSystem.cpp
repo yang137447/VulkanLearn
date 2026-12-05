@@ -1602,6 +1602,7 @@ void RenderSystem::RecordSkinDeform(vk::CommandBuffer commandBuffer, uint32_t sw
 
 void RenderSystem::RecordEnvironmentIbl(vk::CommandBuffer commandBuffer, uint32_t swapchainImageIndex)
 {
+    const bool timed = gpuPassTimer.BeginPass(commandBuffer, "environmentUpdate");
     environmentRuntime.RecordIbl(
         commandBuffer,
         swapchainImageIndex,
@@ -1609,6 +1610,7 @@ void RenderSystem::RecordEnvironmentIbl(vk::CommandBuffer commandBuffer, uint32_
         VL::RendererResourceCache::GetInstance(),
         proceduralSkyCubeGenerator,
         environmentIblBaker);
+    gpuPassTimer.EndPass(commandBuffer, timed);
 }
 
 void RenderSystem::SubmitFrameGpuQueries()

@@ -1,0 +1,54 @@
+#version 450
+#extension GL_GOOGLE_include_directive : require
+
+#include "../common/atmosphereTransmittanceLut.glsl"
+
+layout(local_size_x = 8, local_size_y = 8) in;
+layout(set = 0, binding = 2) uniform sampler2D transmittanceLut;
+layout(rgba16f, set = 0, binding = 7) uniform writeonly image2D outMultiScattering;
+
+void main()
+{
+    const int directions = 64;
+    const int steps = 48;
+    ivec2 pixel = ivec2(gl_GlobalInvocationID.xy);
+    ivec2 size = imageSize(outMultiScattering);
+    if (any(greaterThanEqual(pixel, size)))
+        return;
+
+    vec2 uv = vec2(pixel) / vec2(size - 1);
+    float altitude = uv.y * uv.y * atmosphereThicknessKm;
+    float sunUp = 2.0 * uv.x - 1.0;
+    float sunHorizontal = sqrt(max(0.0, 1.0 - sunUp * sunUp));
+    float radius = atmosphereGroundKm + altitude;
+    vec3 incident = vec3(0.0);
+    vec3 feedback = vec3(0.0);
+    for (int direction = 0; direction < directions; ++direction)
+    {
+        float viewUp = 1.0 - 2.0 * (float(direction) + 0.5) / float(directions);
+        float azimuth = float(direction) * 2.399963229728653;
+        float viewSun = clamp(viewUp * sunUp +
+            sqrt(1.0 - viewUp * viewUp) * sunHorizontal * cos(azimuth), -1.0, 1.0);
+        bool ground;
+        float rayKm = AtmosphereRayLimit(altitude, viewUp, ground);
+        vec2 columnKm = vec2(0.0);
+        for (int sampleIndex = 0; sampleIndex < steps; ++sampleIndex)
+        {
+            float nearFraction = float(sampleIndex) / float(steps);
+            float farFraction = float(sampleIndex + 1) / float(steps);
+            float nearKm = rayKm * nearFraction * nearFraction;
+            float farKm = rayKm * farFraction * farFraction;
+            float distance = 0.5 * (nearKm + farKm);
+            float height = AtmosphereAltitudeAlongRay(altitude, radius * viewUp, distance);
+            float localSunUp = (radius * sunUp + distance * viewSun) / (atmosphereGroundKm + height);
+            vec2 segment = AtmosphereDensity(height) * (farKm - nearKm);
+            vec3 throughput = AtmosphereTransmittance(columnKm + 0.5 * segment);
+            incident += throughput * AtmosphereSampleTransmittance(transmittanceLut, height, localSunUp) *
+                AtmosphereScatteringSource(segment, viewSun);
+            feedback += throughput * AtmosphereScatteringColumn(segment);
+            columnKm += segment;
+        }
+    }
+    vec3 multiple = (incident / float(directions)) / max(vec3(0.01), 1.0 - feedback / float(directions));
+    imageStore(outMultiScattering, pixel, vec4(multiple, 1.0));
+}

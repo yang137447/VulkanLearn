@@ -1,0 +1,23 @@
+#version 450
+#extension GL_GOOGLE_include_directive : require
+
+#include "common/atmosphereSkyViewLut.glsl"
+
+layout(local_size_x = 1) in;
+layout(std430, set = 0, binding = 0) buffer ProbeData
+{
+    vec4 values[];
+};
+layout(set = 0, binding = 4) uniform sampler2D skyViewLut;
+layout(push_constant) uniform SkyViewParams
+{
+    float altitudeKm;
+    float sunElevation;
+} params;
+
+void main()
+{
+    uint index = gl_GlobalInvocationID.x;
+    vec2 ray = values[index].xy;
+    values[index] = vec4(AtmosphereSampleSkyView(skyViewLut, params.altitudeKm, ray.x, ray.y), 1.0);
+}

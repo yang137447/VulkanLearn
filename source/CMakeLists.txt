@@ -60,6 +60,15 @@ foreach(runtime_source IN LISTS sources)
 endforeach()
 
 add_library(vl_runtime STATIC ${sources})
+include(FetchContent)
+FetchContent_Declare(vl_astronomy
+    GIT_REPOSITORY https://github.com/cosinekitty/astronomy.git
+    GIT_TAG 61dc07020aaa6885d2c7f688a4d82beaf6edb9ef
+    SOURCE_SUBDIR source/c)
+FetchContent_MakeAvailable(vl_astronomy)
+add_library(vl_astronomy_engine STATIC "${vl_astronomy_SOURCE_DIR}/source/c/astronomy.c")
+target_include_directories(vl_astronomy_engine PUBLIC "${vl_astronomy_SOURCE_DIR}/source/c")
+target_link_libraries(vl_runtime PRIVATE vl_astronomy_engine)
 target_include_directories(vl_runtime PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 
 function(vl_apply_runtime_options target)

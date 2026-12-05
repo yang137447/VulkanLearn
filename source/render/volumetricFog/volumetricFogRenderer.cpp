@@ -9,9 +9,11 @@
 #include "pipeline/pipelineFactory.h"
 #include "render/backend/rendererBackendVulkan.h"
 #include "render/backend/rendererDescriptorContext.h"
+#include "render/resource/rendererResourceCache.h"
 #include "renderGraph.h"
 #include "shaderVariant.h"
 #include "shaderReflect.h"
+#include "texture.h"
 
 namespace VL
 {
@@ -160,6 +162,7 @@ void VolumetricFogRenderer::Initialize(
     if (compositePipeline)
     {
         CreateCompositeDescriptors(rendererBackend, graph);
+        RefreshCompositeSky(rendererBackend, descriptorContext);
     }
     initialized = true;
 }
@@ -433,6 +436,10 @@ void VolumetricFogRenderer::CreateCompositeDescriptors(
                 {
                     write.setImageInfo(resources.sceneDepth);
                 }
+                else if (binding.binding == 3)
+                {
+                    continue;
+                }
                 else
                 {
                     throw std::runtime_error(
@@ -463,6 +470,27 @@ void VolumetricFogRenderer::Shutdown(
     backend = nullptr;
 }
 
+void VolumetricFogRenderer::RefreshCompositeSky(
+    RendererBackendVulkan& rendererBackend,
+    const RendererDescriptorContext& descriptorContext)
+{
+    if (compositeSets.empty())
+        return;
+    if (!descriptorContext.resourceCache)
+        throw std::runtime_error("Volumetric fog requires a world resource cache.");
+    const auto& cache = *descriptorContext.resourceCache;
+    auto texture = cache.GetGlobalTexture("atmosphereDistantSky");
+    if (!texture)
+        texture = cache.GetGlobalTexture("brdfLut");
+    if (!texture)
+        throw std::runtime_error("Volumetric fog sky fallback texture is missing.");
+    std::vector<vk::WriteDescriptorSet> writes;
+    for (const auto set : compositeSets)
+        writes.emplace_back(set, 3, 0, 1, vk::DescriptorType::eCombinedImageSampler,
+            &texture->GetDescriptorInfo());
+    rendererBackend.UpdateDescriptorSets(writes);
+}
+
 void VolumetricFogRenderer::RefreshDescriptors(
     RendererBackendVulkan& rendererBackend,
     const RendererDescriptorContext& descriptorContext)
@@ -485,6 +513,7 @@ void VolumetricFogRenderer::RefreshDescriptors(
             "global/light/particle-light buffers.");
     }
     globalUniformBufferInfos = *descriptorContext.globalUniformBufferInfos;
+    RefreshCompositeSky(rendererBackend, descriptorContext);
 
     // 图资源句柄（雾/深度/阴影）在 World 换代时保持不变，只需重写 set 0。
     for (uint32_t imageIndex = 0; imageIndex < imageCount; ++imageIndex)

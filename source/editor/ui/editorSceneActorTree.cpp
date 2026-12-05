@@ -29,6 +29,7 @@ const char* EnvironmentTypeName(EnvironmentType type)
     case EnvironmentType::None: return "None";
     case EnvironmentType::Hdri: return "HDRI";
     case EnvironmentType::ProceduralSky: return "Procedural Sky";
+    case EnvironmentType::SkyAtmosphere: return "Sky Atmosphere";
     }
     return "Unknown";
 }

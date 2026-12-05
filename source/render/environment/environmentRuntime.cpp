@@ -1,6 +1,7 @@
 #include "render/environment/environmentRuntime.h"
 
 #include <stdexcept>
+#include <cmath>
 
 #include "profiler.h"
 #include "render/environment/environmentIblBaker.h"
@@ -23,8 +24,7 @@ void EnvironmentRuntime::Shutdown(RendererBackendVulkan& rendererBackend)
 
 void EnvironmentRuntime::ResetPendingWork()
 {
-    environmentUpdateScheduler.Reset();
-    environmentUpdateSourceCube.reset();
+    Reset();
 }
 
 void EnvironmentRuntime::Reset()
@@ -32,6 +32,34 @@ void EnvironmentRuntime::Reset()
     environmentUpdateState.Reset();
     environmentUpdateScheduler.Reset();
     environmentUpdateSourceCube.reset();
+    submittedSkySun.reset();
+    submittedCubeSun.reset();
+    recordedSkySun.reset();
+    recordedCubeSun.reset();
+    atmosphereCubeGeneration = 0;
+    recordedAtmosphereFrame = false;
+}
+
+void EnvironmentRuntime::FrameSubmitted() noexcept
+{
+    environmentGpuTimer.FrameSubmitted();
+    if (recordedSkySun)
+        submittedSkySun = recordedSkySun;
+    if (recordedCubeSun)
+    {
+        submittedCubeSun = recordedCubeSun;
+        ++atmosphereCubeGeneration;
+    }
+    recordedSkySun.reset();
+    recordedCubeSun.reset();
+    recordedAtmosphereFrame = false;
+}
+
+void EnvironmentRuntime::AbandonFrameQueries() noexcept
+{
+    environmentGpuTimer.AbortFrame();
+    if (recordedAtmosphereFrame)
+        Reset();
 }
 
 EnvironmentUpdateDiagnostics EnvironmentRuntime::GetDiagnostics() const
@@ -64,6 +92,10 @@ std::shared_ptr<Texture> EnvironmentRuntime::GetEnvironmentCube(
             return proceduralSkyCubeGenerator.GetActiveEnvironmentCube();
         case VL::EnvironmentType::ProceduralSky:
             return proceduralSkyCubeGenerator.GetActiveEnvironmentCube();
+        case VL::EnvironmentType::SkyAtmosphere:
+            if (!renderScene.environment.atmosphereLighting)
+                return proceduralSkyCubeGenerator.GetActiveEnvironmentCube();
+            [[fallthrough]];
         case VL::EnvironmentType::Hdri:
             const std::shared_ptr<Texture> environmentCube =
                 resourceCache.GetWorldTexture(
@@ -112,19 +144,44 @@ void EnvironmentRuntime::RecordIbl(
     ProceduralSkyCubeGenerator& proceduralSkyCubeGenerator,
     EnvironmentIblBaker& environmentIblBaker)
 {
-    if (renderScene.environment.type == VL::EnvironmentType::None) return;
+    EnvironmentSnapshot source = renderScene.environment;
+    if (source.type == EnvironmentType::SkyAtmosphere)
+    {
+        const auto package = resourceCache.CaptureActiveWorldLocalResources();
+        if (package && package->atmosphereFrameBake)
+        {
+            recordedAtmosphereFrame = true;
+            const Eigen::Vector3f sun = source.skyParameters.sunDirectionIntensity.head<3>();
+            const bool updateSky = !submittedSkySun || *submittedSkySun != sun;
+            const bool updateCube = source.atmosphereLighting && !environmentUpdateScheduler.IsUpdating() &&
+                (!submittedCubeSun || *submittedCubeSun != sun);
+            if (updateSky || updateCube)
+            {
+                package->atmosphereFrameBake(commandBuffer, std::asin(std::clamp(sun.y(), -1.0f, 1.0f)),
+                    std::atan2(sun.x(), sun.z()), updateSky, updateCube);
+                if (updateSky)
+                    recordedSkySun = sun;
+                if (updateCube)
+                    recordedCubeSun = sun;
+            }
+            source.cube.generation = atmosphereCubeGeneration + (updateCube ? 1 : 0);
+        }
+    }
+    if (renderScene.environment.type == VL::EnvironmentType::None ||
+        (renderScene.environment.type == VL::EnvironmentType::SkyAtmosphere &&
+         !renderScene.environment.atmosphereLighting)) return;
     PROFILE_SCOPE("EnvironmentIbl");
     environmentGpuTimer.BeginFrame(commandBuffer, swapchainImageIndex);
 
     // Sky Pass 每帧直接读取最新参数；cubemap、SH 和 prefilter 只在源数据 dirty 时
     // 启动新代际，避免相机移动或单纯强度变化触发昂贵重建。
-    environmentUpdateState.Observe(renderScene.environment);
+    environmentUpdateState.Observe(source);
     if (environmentUpdateState.IsDirty())
     {
         const uint64_t requestedGeneration = environmentUpdateState.BeginUpdate();
         const bool startedNewGeneration = environmentUpdateScheduler.RequestUpdate(
             requestedGeneration,
-            renderScene.environment,
+            source,
             environmentIblBaker.GetPrefilterMipCount());
         if (startedNewGeneration)
         {

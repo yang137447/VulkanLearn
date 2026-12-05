@@ -587,6 +587,27 @@ void DebugConsole::ProcessCommand(const std::string& line)
         return;
     }
 
+    if (command == "timeofday")
+    {
+        VL::RuntimeCommand request;
+        request.type = VL::RuntimeCommandType::ControlAtmosphereClock;
+        request.sourceText = line;
+        commandStream >> request.stringValue;
+        if (request.stringValue.empty())
+            request.stringValue = "status";
+        const bool needsValue = request.stringValue == "set" || request.stringValue == "play";
+        std::string extra;
+        if ((needsValue && !(commandStream >> request.floatValue)) ||
+            (!needsValue && request.stringValue != "pause" && request.stringValue != "status") ||
+            (commandStream >> extra))
+        {
+            std::cout << "Usage: timeofday [status | set <0..24) | play <hours/second> | pause]\n";
+            return;
+        }
+        commandBus.Queue(std::move(request));
+        return;
+    }
+
     if (command == "environment")
     {
         float value = 0.0f;

@@ -193,7 +193,66 @@ on its existing `shadowMap` array; a point/spot light without an assigned slice
 reports full visibility. GPU particle lights never allocate a local shadow
 slice.
 
+## Volumetric Clouds
+
+`skyAtmosphere` optionally reads `environment.atmosphere.clouds`: `baseKm`
+(default `1.8`), `thicknessKm` (`1.2`), `coverage` (`0`, disabled), and
+`extinctionPerKm` (`3`). The single world-space layer uses procedural density
+and drifts with the scene wind's horizontal components.
+
+`volumetricCloud` intersects a spherical shell around the atmosphere planet,
+skips directly to the nearest cloud interval, and clips it against resolved
+opaque depth and the planet. Entry points beyond 320 km are rejected; the
+integration interval is capped at 24 km measured from the entry point, not
+from the camera. It budgets 32–128 fine view steps by interval
+length and up to five light steps per contributing sample. On longer intervals,
+low-frequency midpoint probes cover up to three fine steps at a time; a hit
+resumes fine sampling at the start of that interval. The probe bounds density
+at its sample point, not across the whole interval. Far samples omit
+high-frequency density detail.
+It applies Rayleigh/Mie transmittance and foreground scattering at the
+opacity-weighted cloud distance using the same near-weighted integration as
+opaque aerial perspective, then writes premultiplied radiance and opacity
+to a quarter-width, quarter-height `RGBA16F` attachment. Cloud aerial
+perspective is independent of the opaque aerial-perspective toggle.
+An artistic far-cloud contrast fade scales premultiplied radiance and opacity
+together, revealing the existing background rather than blending to a fixed
+fog color. It ramps in from 24 to 64 km and uses the luminance of the
+camera-to-cloud transmittance to weight the remaining cloud contrast.
+The runtime Sky-View LUT also includes transmitted direct Lambertian reflection
+from the virtual planet surface (fixed albedo `0.3`) on ground-hit rays.
+`aerialPerspective` upsamples with opaque-depth rejection, then combines the
+result with the opaque HDR color before `forwardTransparent`. Solar and lunar
+directions come from the atmosphere; lunar brightness uses a preview scale.
+
+`groundShadows` defaults to `false`. When enabled, directional PBR shading
+attenuates only the primary atmospheric sun's direct diffuse and specular
+contributions. It samples the same density and wind offset as the visible
+cloud layer, using eight midpoint samples and Beer–Lambert transmittance.
+The ground shadow still uses planar density and is limited to 45 km, with a 28–45 km distance fade and a
+smooth low-sun fade. It adds no render pass or shadow texture and does not
+modify the sky background, ambient IBL, or emission.
+
+There is no 2D cloud layer, lunar cloud shadow, cloud IBL, or temporal history.
+
 ## Volumetric Fog
+
+For `skyAtmosphere` scenes, `environment.atmosphere.aerialPerspective` defaults
+to `false`. When enabled, the `aerialPerspective` pass uses the opaque HDR
+copy and scene depth to apply per-channel `T × sceneColor + S` before
+`forwardTransparent`. It integrates Rayleigh/Mie single scattering from the
+camera to the opaque surface or atmospheric boundary in 16 steps, using the
+world's transmittance LUT for solar attenuation. Uncovered sky and material
+debug views are left unchanged. Camera altitude uses world Y in centimeters
+relative to sea level.
+
+Local volumetric fog remains an independent, later layer: its composite uses
+`T_fog × color + S_fog` after transparent draws. Do not author another global
+haze as local fog if it is meant to represent the same medium. This is
+ordered compositing, not coupled integration of both media. Transparent
+fragments are not individually attenuated by the atmospheric pass; refractive
+materials still read the pre-atmosphere opaque copy. The atmospheric pass
+does not integrate multiple scattering or terrain-shadowed shafts.
 
 `environment.fog` enables a height-fog / in-scattering pass:
 
@@ -219,6 +278,18 @@ local shadow atlas, and GPU particle lights contribute without shadows.
 `fogComposite` samples the two neighboring layers by pixel view depth and
 composites with premultiplied over into `sceneColor` before Bloom, so Bloom
 and auto exposure see the fogged color.
+
+In `skyAtmosphere` scenes, optional `environment.fog.skyAtmosphereContribution`
+(default `0`) adds a view-independent atmosphere color scaled by fog opacity and
+authored sky intensity. At world load, a 1×1 Distant Sky Light LUT averages
+64 directions at 6 km altitude using isotropic scattering, transmittance and
+optional multi-scattering. No mirrored sky or background fill is applied.
+With `fog.intensity = 0`, opacity comes from analytic integration of the
+exponential height density over the depth ray. With local-light fog enabled,
+the atmosphere term uses the existing froxel opacity so the two sources
+share one extinction term. This matches the structure of UE 5.4's atmosphere
+ambient height-fog term, not its directional lobe, artist controls, or entire
+height/volumetric fog composition.
 
 Limits: no temporal denoising (there is no TAA), no froxel light list (all
 in-range lights are iterated per froxel), and the offline render path does not

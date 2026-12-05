@@ -1,0 +1,9 @@
+{
+    "name": "M_aerialPerspective",
+    "type": "material",
+    "shadingModel": "Unlit",
+    "renderStates": {"renderMode": "Opaque", "cullMode": "Back"},
+    "macros": {},
+    "parameters": {},
+    "textures": {}
+}

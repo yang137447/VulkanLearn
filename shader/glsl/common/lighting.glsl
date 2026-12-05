@@ -7,6 +7,7 @@
 // 局部光阴影（八面体点光 / 透视聚光）。这里只引入纯函数；sampler 由各 pass
 // shader 按自己的 set 3 布局声明后作为参数传入。
 #include "localShadowSampling.glsl"
+#include "volumetricCloudDensity.glsl"
 
 struct Light{
     // CPU 上传时已将点光/聚光强度乘 100^2；方向光仍为 lux。
@@ -669,6 +670,33 @@ vec3 EvaluateClearCoatLight(
     return bottomLayer + topLayer;
 }
 
+vec3 DirectionalLightRadiance(in Light light, in vec3 receiverWS, in vec3 towardLight)
+{
+    vec3 radiance = light.colorIntensity.xyz * light.colorIntensity.w;
+    if (light.directionPad.w < 0.5 || light.colorIntensity.w <= 0.0 ||
+        uboVP.cloudLayer.z <= 0.0 || uboVP.cloudLayer.w <= 0.0 || towardLight.y <= 0.03)
+        return radiance;
+
+    vec3 receiverKm = receiverWS * 1e-5;
+    float baseKm = uboVP.cloudLayer.x;
+    float bottom = max(0.0, (baseKm - receiverKm.y) / towardLight.y);
+    float top = min(45.0, (baseKm + uboVP.cloudLayer.y - receiverKm.y) / towardLight.y);
+    if (top <= bottom)
+        return radiance;
+
+    const int sampleCount = 8;
+    float segment = (top - bottom) / float(sampleCount);
+    float column = 0.0;
+    for (int sampleIndex = 0; sampleIndex < sampleCount; ++sampleIndex)
+    {
+        float distance = bottom + (float(sampleIndex) + 0.5) * segment;
+        column += CloudDensity(receiverKm + towardLight * distance) *
+            (1.0 - smoothstep(28.0, 45.0, distance));
+    }
+    float transmission = exp(-column * segment * uboVP.cloudLayer.w);
+    return radiance * mix(1.0, transmission, smoothstep(0.03, 0.08, towardLight.y));
+}
+
 LightingLobes CalculateDirectionalLightLobes(
     in vec3 normal_WS,
     in vec3 pixelPos_WS,
@@ -679,9 +707,7 @@ LightingLobes CalculateDirectionalLightLobes(
     in float specular,
     in Light directionalLight)
 {
-    vec3 radiance =
-        directionalLight.colorIntensity.xyz *
-        directionalLight.colorIntensity.w;
+    vec3 towardLight = normalize(-directionalLight.directionPad.xyz);
     return EvaluateDefaultPbrLightLobes(
         normal_WS,
         pixelPos_WS,
@@ -690,8 +716,8 @@ LightingLobes CalculateDirectionalLightLobes(
         roughness,
         metallic,
         specular,
-        normalize(-directionalLight.directionPad.xyz),
-        radiance);
+        towardLight,
+        DirectionalLightRadiance(directionalLight, pixelPos_WS, towardLight));
 }
 
 vec3 CalculateClearCoatDirectionalLight(
@@ -706,9 +732,7 @@ vec3 CalculateClearCoatDirectionalLight(
     in float clearCoatRoughness,
     in Light directionalLight)
 {
-    vec3 radiance =
-        directionalLight.colorIntensity.xyz *
-        directionalLight.colorIntensity.w;
+    vec3 towardLight = normalize(-directionalLight.directionPad.xyz);
     return EvaluateClearCoatLight(
         topNormal_WS,
         bottomNormal_WS,
@@ -719,8 +743,8 @@ vec3 CalculateClearCoatDirectionalLight(
         metallic,
         clearCoatWeight,
         clearCoatRoughness,
-        normalize(-directionalLight.directionPad.xyz),
-        radiance);
+        towardLight,
+        DirectionalLightRadiance(directionalLight, pixelPos_WS, towardLight));
 }
 
 // UE5 GetLocalLightAttenuation 的局部光半径窗：

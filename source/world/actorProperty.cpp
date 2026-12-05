@@ -265,7 +265,8 @@ bool ApplyEditorActorProperty(World& world, const EditorActorPropertyEdit& edit,
                 if (light == world.GetPrimaryDirectionalLight().get())
                 {
                     WorldEnvironment environment = world.GetEnvironment();
-                    environment.skyParameters.sunDirectionIntensity.head<3>() = -light->GetForwardVector();
+                    if (environment.type != EnvironmentType::SkyAtmosphere)
+                        environment.skyParameters.sunDirectionIntensity.head<3>() = -light->GetForwardVector();
                     world.SetEnvironment(std::move(environment));
                 }
                 return true;
@@ -285,7 +286,8 @@ bool ApplyEditorActorProperty(World& world, const EditorActorPropertyEdit& edit,
             {
                 // 主光旋转同时更新天空的 scene-to-sun 方向；光线方向是其相反数。
                 WorldEnvironment environment = world.GetEnvironment();
-                environment.skyParameters.sunDirectionIntensity.head<3>() = -light->GetForwardVector();
+                if (environment.type != EnvironmentType::SkyAtmosphere)
+                    environment.skyParameters.sunDirectionIntensity.head<3>() = -light->GetForwardVector();
                 world.SetEnvironment(std::move(environment));
             }
             return true;

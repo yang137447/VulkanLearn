@@ -591,6 +591,8 @@ void TickEngineFrame(EngineFrameContext& context)
     }
 
     RunEngineUpdatePhase(context, deltaTime, simulationDelta, terrainLoading);
+    if (const auto& world = subsystems.GetWorldManager().GetActiveWorld(); world && simulationDelta > 0.0f)
+        world->AdvanceAtmosphereClock(simulationDelta);
 
     // 即使当前没有 World，也要持续补音频流，避免设备欠载造成爆音。
     if (audioRuntime) audioRuntime->Update();

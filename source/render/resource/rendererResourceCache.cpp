@@ -22,7 +22,7 @@ namespace
 
 bool RendererResourceCache::WorldLocalResourcePackage::Empty() const noexcept
 {
-    return worldTextures.empty() &&
+    return worldTextures.empty() && !atmosphereFrameBake &&
         renderableObjects.empty() &&
         materials.empty() &&
         materialInstances.empty() &&
@@ -439,6 +439,12 @@ void RendererResourceCache::BindWorldTexture(std::string bindingName, std::share
 
     resources.worldTextures[std::move(bindingName)] =
         std::move(texture);
+}
+
+void RendererResourceCache::BindAtmosphereFrameBake(AtmosphereFrameBake bake)
+{
+    std::lock_guard<std::recursive_mutex> lock(mutex);
+    GetMutableWorldLocalResources().atmosphereFrameBake = std::move(bake);
 }
 
 std::shared_ptr<Texture> RendererResourceCache::GetGlobalTexture(std::string_view bindingName) const

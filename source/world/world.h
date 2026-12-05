@@ -1,4 +1,6 @@
 #pragma once
+#include <optional>
+#include "world/skyAtmosphereSettings.h"
 
 #include <array>
 #include <cmath>
@@ -62,6 +64,18 @@ struct WorldEnvironment
     float intensity = 1.0f;
     std::string hdrPath;
     SkyParametersGPU skyParameters;
+    VolumetricCloudSettings clouds;
+    bool atmosphereLighting = false;
+    Eigen::Vector3f atmosphereSunTransmittance = Eigen::Vector3f::Ones();
+    std::optional<double> atmosphereTimeHours;
+    double atmosphereLatitudeRadians = 0.0;
+    double atmosphereHoursPerSecond = 0.0;
+    double atmospherePublishedHour = 0.0;
+    std::optional<CelestialSite> celestialSite;
+    int celestialDayOffset = 0;
+    Eigen::Vector3f celestialKeyDirection = Eigen::Vector3f::UnitY();
+    Eigen::Vector3f celestialKeyTransmittance = Eigen::Vector3f::Zero();
+    std::optional<float> celestialKeyLux;
     // environment.fog；没有该块时 FogSettings::enabled 为 false，
     // 渲染路径保持旧行为（不产生体积雾）。
     FogSettings fog;
@@ -364,6 +378,9 @@ public:
     bool IsEditorViewEnabled() const { return editorViewEnabled; }
 
     void SetEnvironment(WorldEnvironment environment);
+    void SetAtmosphereTime(double hours);
+    void SetAtmosphereClockRate(double hoursPerSecond);
+    void AdvanceAtmosphereClock(double deltaSeconds);
     const WorldEnvironment& GetEnvironment() const { return environment; }
 
     // 场景全局风；与 environment 同属一次 World 构建，随 World 的发布/替换整体切换。

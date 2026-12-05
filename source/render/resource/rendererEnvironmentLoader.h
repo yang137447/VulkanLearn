@@ -21,7 +21,7 @@ public:
         RendererResourceLoadContext& loadContext);
 
     void LoadGlobalResources() const;
-    void LoadEnvironmentObject(const nlohmann::basic_json<>& node) const;
+    void LoadEnvironmentObject(const nlohmann::basic_json<>& node, float cameraHeightCm = 0.0f) const;
 
 private:
     PipelineFactory& pipelineFactory;
