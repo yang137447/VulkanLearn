@@ -258,6 +258,7 @@ vec3 EvaluateAshikhminClothIndirect(
     in vec3 specularTint,
     in float f0,
     in vec3 averageRadiance,
+    in vec3 specularRadiance,
     out vec3 outDiffuse,
     out vec3 outSpecular)
 {
@@ -270,7 +271,13 @@ vec3 EvaluateAshikhminClothIndirect(
     }
 
     float reflectance = AshikhminClothLookupR(localV, f0);
-    outSpecular = averageRadiance * reflectance * specularTint;
+    // The diffuse term keeps the low-frequency SH irradiance: the paper's
+    // (1 - R(k)) weighting only needs a hemispherical average. The specular
+    // term accepts a directionally filtered environment sample so a studio
+    // softbox or window produces a lobe on the fabric instead of washing into
+    // one constant average. Callers without a prefiltered probe pass
+    // averageRadiance here and recover the original paper approximation.
+    outSpecular = specularRadiance * reflectance * specularTint;
     outDiffuse = averageRadiance * diffuseColor * max(1.0 - reflectance, 0.0);
     return outDiffuse + outSpecular;
 }

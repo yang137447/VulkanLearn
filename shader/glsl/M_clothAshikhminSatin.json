@@ -13,6 +13,7 @@
   "macros": {
     "VL_CLOTH_CLOSURE_SATIN": 1,
     "VL_CLOTH_ASHIKHMIN": 1,
+    "VL_CLOTH_INDIRECT_ENV": 1,
     "USE_ALBEDO_MAP": 0,
     "USE_NORMAL_MAP": 0,
     "USE_PBR_MAP": 0,

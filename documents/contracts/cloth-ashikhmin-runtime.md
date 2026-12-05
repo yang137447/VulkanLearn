@@ -16,11 +16,26 @@
 
 运行时保留解析 `p(h)`；`g(k)`、`R0(k)`、`R1(k)` 与 `eta/c0/c1` 来自离线同口径的
 LUT。直接光按闭包求 `p`、查 `g/P/R`、算一次 Schlick Fresnel；Velvet 与 Slanted
-Velvet 使用 15° 相关遮蔽。间接光只做常值/低频环境近似：
-`Lbar = EvaluateIrradianceSH(N) / PI`，镜面项为 `Lbar * R(V) * sheenColor`，
-漫反射剩余项为 `Lbar * rhoD * max(1 - R(V), 0)`。`V` 与直接光共用布料局部坐标：
-Velvet 按 `NoV` 查表，Satin 和 Slanted Velvet 同时使用观察方位角。观察方向不在
-着色法线的上半球时环境项为零；没有套 GGX split-sum 环境预滤波。
+Velvet 使用 15° 相关遮蔽。
+
+间接光按两个频段处理。漫反射用低频 SH 辐照度
+`Lbar = EvaluateIrradianceSH(N) / PI`；镜面项在镜面反射方向周围按闭包 `p(h)` 做
+6 个方向的加权采样（`SampleAshikhminClothIndirectRadiance`）：方向按固定螺旋铺开，
+每个样本以 `AshikhminClothDensity` 为权重，归一化后再乘
+`R(V) * sheenColor`。这样 Satin 的圆柱高斯和 Velvet 的逆高斯会把环境的方向性
+带进高光，而不只是取一支镜面反射方向。漫反射剩余项仍是
+`Lbar * rhoD * max(1 - R(V), 0)`。
+材质宏 `VL_CLOTH_INDIRECT_ENV=1`（三个 Ashikhmin 材质默认开启）；显式设为 0 时
+镜面项退回论文的常值近似 `Lbar * R(V) * sheenColor`，用于 A/B 和离线对照。
+`sheenRoughness` 的运行时语义是间接环境采样的锥角与 mip 粗糙度（默认 0.5，
+越小反射越锐），不再只是 legacy 字段。均匀环境下 6 方向加权归一化后与 `Lbar`
+等价，所以能量口径不变。闭包在锥内全为零时（例如 slanted velvet 的背向半空间）
+退回一次镜面方向采样，避免环境高光整块消失。
+
+`V` 与直接光共用布料局部坐标：Velvet 按 `NoV` 查表，Satin 和 Slanted Velvet
+同时使用观察方位角。观察方向不在着色法线的上半球时环境项为零。镜面项不对齐闭包
+`p(h)` 做预滤波，用 GGX 预过滤 cubemap 近似；没有 DFG 项，能量分配仍由 `R(V)`
+和 `1 - R(V)` 完成。
 
 ## Forward-only 路由
 
@@ -255,7 +270,9 @@ build\bin\main_editor.exe --initial-scene Maps/SC_cloth_ashikhmin_runtime/SC_clo
 - 服装材质默认使用 `ForwardOpaque`。连续透明只开放了 renderMode 校验，尚无
   专门的透明服装母材质、折射/透射或排序参数。
 - `Cloth` 没有 deferred/GBuffer 路径，也没有 Cloth 专用 debug view 数据供给。
-- 环境项是低频/常值近似，不是按闭包 `p(h)` 预滤波的环境。
+- 间接高光用 GGX 预过滤 cubemap 的 6 次方向加权采样近似，不是按闭包 `p(h)`
+  预滤波的环境；漫反射只有 9 项 SH，低频环境下的方向性有限。`sheenRoughness`
+  同时影响锥角和 mip，调参时两者一起变化。
 - `Cloth` 的双面法线翻转与 `fiberRotationDegrees` 已接线；没有切线时
   `BuildAshikhminClothFrame` 使用稳定的回退轴，失败不静默改变闭包。
 - 没有 Cloth LUT 数值单元测试；当前验证是离线表生成 + 三个运行场景冒烟/截图。
