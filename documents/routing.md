@@ -113,6 +113,7 @@
 | `shader/glsl/common/ue4Subsurface.glsl`、`shader/glsl/M_subsurfaceUe4.*`、`source/material/validation/materialAssetValidator.cpp`、`source/materialInstanceValidator.cpp` | `contracts/subsurface-ue4-runtime.md`、`contracts/material-param-authoring-and-reflection.md` | — |
 | `source/render/offline/core/models/ue4Subsurface.cpp`、`tool/offline-core-tests/ue4_subsurface_gtest.cpp` | `contracts/subsurface-ue4-runtime.md`、`contracts/vl-offline-rendering.md`、`contracts/testing.md` | — |
 | `shader/glsl/M_glassRefraction.*`、`shader/glsl/M_glassRefraction.surface.glsl`、`config/renderGraphConfig.json` 的 `sceneColorCopy` / `forwardTransparent`、`tool/renderer-backend-tests/glass_refraction_graph_test.cpp` | `contracts/glass-refraction.md`、`contracts/vulkanlearn-architecture.html` | — |
+| `shader/glsl/pass/*screenSpaceReflections*`、`shader/glsl/pass/ssrDepthPyramid*`、`source/render/postprocess/ssrDepthPyramid.*`、`config/renderGraphConfig.json` 的 `ssr*` / `screenSpaceReflections`、`tool/renderer-backend-tests/screen_space_reflections_graph_test.cpp` | `contracts/screen-space-reflections.md`、`contracts/gbuffer-channel-ownership.md`、`contracts/testing.md` | — |
 | 论文 case 验证：`tool/validation/**` | `rationale/shading-model-case-records.md`（证据归档）、`plan/rendering/shading-model-alignment-plan.md` | — |
 | 粒子特效验收：`tool/validation/particle/**` | `plan/rendering/niagara-effects-alignment-plan.md` | — |
 | `ui/**/*.rcss`、任何写 UI 样式处 | `rationale/pitfalls.md` 的 `[rcss-alpha]`、`[rmlui-shrink-to-fit-max-width]` 条 | — |

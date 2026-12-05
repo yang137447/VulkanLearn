@@ -12,6 +12,7 @@
 #include "render/resource/resourceRetireQueue.h"
 #include "render/resource/rendererResourceCache.h"
 #include "render/camera/autoExposureCompute.h"
+#include "render/postprocess/ssrDepthPyramid.h"
 #include "render/backend/rendererDescriptorContext.h"
 #include "render/volumetricFog/volumetricFogRenderer.h"
 #include "render/lightCulling/lightCullingRenderer.h"
@@ -162,7 +163,12 @@ void Renderpass::SetupDescriptors(
             
             const auto& resolveMap = renderGraph.GetResourcesResolve();
             auto resolveIt = resolveMap.find(inputResource);
-            if(resolveIt != resolveMap.end() && imageIndex < resolveIt->second.size())
+            if (resolveIt != resolveMap.end() && !resolveIt->second.empty() &&
+                resolveIt->second.front().isFrameHistory)
+            {
+                resource = &resolveIt->second.front();
+            }
+            else if(resolveIt != resolveMap.end() && imageIndex < resolveIt->second.size())
             {
                 resource = &resolveIt->second[imageIndex];
             }
@@ -182,7 +188,7 @@ void Renderpass::SetupDescriptors(
             }
 
             vk::ImageLayout imageLayout = vk::ImageLayout::eShaderReadOnlyOptimal;
-            if(CommonFunction::IsDepthFormat(resource->format))
+            if(CommonFunction::IsDepthFormat(resource->format) && !resource->isFrameHistory)
             {
                 imageLayout = vk::ImageLayout::eDepthStencilReadOnlyOptimal;
             }
@@ -490,6 +496,7 @@ void RenderGraph::SwapState(RenderGraph& other) noexcept
 {
     resourcesMsaa.swap(other.resourcesMsaa);
     autoExposure.swap(other.autoExposure);
+    ssrDepthPyramid.swap(other.ssrDepthPyramid);
     volumetricFog.swap(other.volumetricFog);
     lightCulling.swap(other.lightCulling);
     hairSimulation.swap(other.hairSimulation);
@@ -502,6 +509,7 @@ void RenderGraph::SwapState(RenderGraph& other) noexcept
     canonicalLocalShadowPassName.swap(other.canonicalLocalShadowPassName);
     using std::swap;
     swap(ownerGeneration, other.ownerGeneration);
+    swap(frameHistoryAvailable, other.frameHistoryAvailable);
     compiledFrameGraph.resources.swap(
         other.compiledFrameGraph.resources);
     compiledFrameGraph.passes.swap(
@@ -549,6 +557,12 @@ void RenderGraph::Shutdown(
         retireQueue.RetireShared("HairSimulation:Graph", ownerGeneration,
             retireQueue.GetLastSubmittedEpoch(), std::move(hairSimulation));
     }
+    if (ssrDepthPyramid && releaseMode == VL::RenderGraphReleaseMode::Retire)
+    {
+        auto& retireQueue = VL::ResourceRetireQueue::GetInstance();
+        retireQueue.RetireShared("SsrDepthPyramid:Graph", ownerGeneration,
+            retireQueue.GetLastSubmittedEpoch(), std::move(ssrDepthPyramid));
+    }
     if (skinDeform && releaseMode == VL::RenderGraphReleaseMode::Retire)
     {
         auto& retireQueue = VL::ResourceRetireQueue::GetInstance();
@@ -558,6 +572,7 @@ void RenderGraph::Shutdown(
     skinDeform.reset();
     hairSimulation.reset();
     autoExposure.reset();
+    ssrDepthPyramid.reset();
     if (volumetricFog)
     {
         if (releaseMode == VL::RenderGraphReleaseMode::Retire)
@@ -625,6 +640,7 @@ void RenderGraph::Shutdown(
     canonicalLocalShadowPassName.clear();
     descriptorPlanCache.Clear();
     ownerGeneration = 0;
+    frameHistoryAvailable = false;
 }
 
 void RenderGraph::LoadRenderGraph(
@@ -655,9 +671,10 @@ void RenderGraph::LoadRenderGraph(
         {
             std::string name = resourceDesc.name;
             if(name == "swapChain") continue;
+            const bool isFrameHistory = !resourceDesc.historySource.empty();
 
             // 先建立msaa资源
-            if (name != "shadowMap" &&
+            if (!isFrameHistory && name != "shadowMap" &&
                 name != "localShadowMap" &&
                 std::find(resourceDesc.usage.begin(), resourceDesc.usage.end(), "storage") == resourceDesc.usage.end())
             {
@@ -679,9 +696,9 @@ void RenderGraph::LoadRenderGraph(
             // 再建立resolve资源
             std::vector<RenderResource>& resolveResources =
                 resourcesResolve.try_emplace(name).first->second;
-            resolveResources.reserve(
-                swapChainImageCount);
-            for(uint32_t i = 0; i < swapChainImageCount; ++i)
+            const uint32_t resourceCount = isFrameHistory ? 1 : swapChainImageCount;
+            resolveResources.reserve(resourceCount);
+            for(uint32_t i = 0; i < resourceCount; ++i)
             {
                 RenderResource resourceResolve =
                     CreateRenderResource(
@@ -929,6 +946,19 @@ void RenderGraph::InitializeVolumetricFog(
     volumetricFog = std::move(candidate);
 }
 
+void RenderGraph::InitializeSsrDepthPyramid(PipelineFactory& factory, VL::RendererBackendVulkan& backend)
+{
+    if (ssrDepthPyramid) return;
+    for (const auto& pass : compiledFrameGraph.passes)
+    {
+        if (pass.type != VL::RenderGraphPassType::SsrDepthPyramid) continue;
+        auto candidate = std::make_shared<VL::SsrDepthPyramid>();
+        candidate->Initialize(factory, backend, *this);
+        ssrDepthPyramid = std::move(candidate);
+        return;
+    }
+}
+
 void RenderGraph::InitializeLightCulling(
     PipelineFactory& factory,
     VL::RendererBackendVulkan& backend,
@@ -1000,6 +1030,7 @@ void RenderGraph::RenderInitialize(
         // 专用 compute / 自带 pipeline 的 pass 不经过 Material pass 描述符。
         if (renderpass.type == VL::RenderGraphPassType::AutoExposure ||
             renderpass.type == VL::RenderGraphPassType::ParticleSoftDepth ||
+            renderpass.type == VL::RenderGraphPassType::SsrDepthPyramid ||
             renderpass.type == VL::RenderGraphPassType::VolumetricFog ||
             renderpass.type == VL::RenderGraphPassType::FogComposite ||
             renderpass.type == VL::RenderGraphPassType::LightCulling)
@@ -1065,6 +1096,7 @@ void RenderGraph::RefreshRuntimeDescriptors(
     {
         if (renderpass.type == VL::RenderGraphPassType::AutoExposure ||
             renderpass.type == VL::RenderGraphPassType::ParticleSoftDepth ||
+            renderpass.type == VL::RenderGraphPassType::SsrDepthPyramid ||
             renderpass.type == VL::RenderGraphPassType::VolumetricFog ||
             renderpass.type == VL::RenderGraphPassType::FogComposite ||
             renderpass.type == VL::RenderGraphPassType::LightCulling)

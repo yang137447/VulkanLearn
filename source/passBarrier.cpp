@@ -4,6 +4,7 @@
 #include "render/rendergraph/renderGraphCompiler.h"
 #include "renderGraph.h"
 #include <algorithm>
+#include <array>
 
 namespace
 {
@@ -54,6 +55,63 @@ void PassBarrier::PrepareForPass(
     uint32_t swapChainImageIndex)
 {
     ApplyCompiledBarrierPlan(commandBuffer, renderGraph, passIndex, swapChainImageIndex);
+}
+
+bool PassBarrier::CaptureFrameHistory(
+    vk::CommandBuffer& commandBuffer, const RenderGraph& renderGraph,
+    size_t passIndex, uint32_t imageIndex)
+{
+    const auto& copies = renderGraph.GetCompiledRenderGraph().passes.at(passIndex).historyCopies;
+    const auto& resources = renderGraph.GetResourcesResolve();
+    for (const auto& copy : copies)
+    {
+        const auto& source = resources.at(copy.source).at(imageIndex);
+        const auto& history = resources.at(copy.destination).front();
+        const bool depth = CommonFunction::IsDepthFormat(source.format);
+        const auto aspect = depth ? vk::ImageAspectFlagBits::eDepth : vk::ImageAspectFlagBits::eColor;
+        const auto sampledLayout = depth
+            ? vk::ImageLayout::eDepthStencilReadOnlyOptimal : vk::ImageLayout::eShaderReadOnlyOptimal;
+        const auto attachmentLayout = depth
+            ? vk::ImageLayout::eDepthStencilAttachmentOptimal : vk::ImageLayout::eColorAttachmentOptimal;
+        const auto sourceLayout = copy.sourceIsAttachment ? attachmentLayout : sampledLayout;
+        constexpr auto historyLayout = vk::ImageLayout::eShaderReadOnlyOptimal;
+        constexpr auto transferSource = vk::ImageLayout::eTransferSrcOptimal;
+        constexpr auto transferTarget = vk::ImageLayout::eTransferDstOptimal;
+        constexpr auto shaderRead = vk::AccessFlagBits::eShaderRead;
+        constexpr auto transferRead = vk::AccessFlagBits::eTransferRead;
+        constexpr auto transferWrite = vk::AccessFlagBits::eTransferWrite;
+        const auto makeBarrier = [aspect](vk::Image image, vk::ImageLayout before,
+            vk::ImageLayout after, vk::AccessFlags sourceAccess, vk::AccessFlags destinationAccess)
+        {
+            return vk::ImageMemoryBarrier(sourceAccess, destinationAccess, before, after,
+                VK_QUEUE_FAMILY_IGNORED, VK_QUEUE_FAMILY_IGNORED, image, {aspect, 0, 1, 0, 1});
+        };
+        const auto attachmentStages = depth
+            ? vk::PipelineStageFlagBits::eEarlyFragmentTests | vk::PipelineStageFlagBits::eLateFragmentTests
+            : vk::PipelineStageFlags(vk::PipelineStageFlagBits::eColorAttachmentOutput);
+        const auto attachmentWrite = depth
+            ? vk::AccessFlagBits::eDepthStencilAttachmentWrite : vk::AccessFlagBits::eColorAttachmentWrite;
+        const auto attachmentRead = depth
+            ? vk::AccessFlagBits::eDepthStencilAttachmentRead : vk::AccessFlagBits::eColorAttachmentRead;
+        const auto shaderStages = vk::PipelineStageFlagBits::eFragmentShader |
+            vk::PipelineStageFlagBits::eComputeShader;
+        const auto transferStage = vk::PipelineStageFlagBits::eTransfer;
+        // 同一 graphics queue：先完成 history 的读取再覆盖；acquired image 不决定历史槽。
+        const std::array before{
+            makeBarrier(source.image, sourceLayout, transferSource, shaderRead | attachmentWrite, transferRead),
+            makeBarrier(history.image, historyLayout, transferTarget, shaderRead | transferWrite, transferWrite)};
+        commandBuffer.pipelineBarrier(shaderStages | attachmentStages | transferStage,
+            transferStage, {}, {}, {}, before);
+        const vk::ImageSubresourceLayers layers(aspect, 0, 0, 1);
+        commandBuffer.copyImage(source.image, transferSource, history.image, transferTarget,
+            vk::ImageCopy(layers, {}, layers, {}, {source.width, source.height, 1}));
+        const std::array after{
+            makeBarrier(source.image, transferSource, sourceLayout, transferRead,
+                copy.sourceIsAttachment ? attachmentRead | attachmentWrite : vk::AccessFlags(shaderRead)),
+            makeBarrier(history.image, transferTarget, historyLayout, transferWrite, shaderRead)};
+        commandBuffer.pipelineBarrier(transferStage, shaderStages | attachmentStages, {}, {}, {}, after);
+    }
+    return !copies.empty();
 }
 
 void PassBarrier::ApplyCompiledBarrierPlan(

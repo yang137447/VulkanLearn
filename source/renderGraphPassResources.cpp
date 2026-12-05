@@ -20,6 +20,7 @@
 #include "render/skinning/skinDeformPass.h"
 #include "texture.h"
 #include <algorithm>
+#include <cmath>
 #include <memory>
 #include <stdint.h>
 #include <stdexcept>
@@ -408,6 +409,7 @@ RenderResource RenderGraph::CreateRenderResource(
         resource.arrayLayers =
             resourceDesc.arrayLayers;
         resource.clearColor = resourceDesc.clearColor;
+        resource.isFrameHistory = !resourceDesc.historySource.empty();
         resource.format = formatOverride == vk::Format::eUndefined
             ? GetFormat(resourceDesc.format) : formatOverride;
 
@@ -422,20 +424,14 @@ RenderResource RenderGraph::CreateRenderResource(
         const float baseHeight =
             static_cast<float>(
                 swapchainExtent.height);
-        resource.width = static_cast<uint32_t>(
-            resourceDesc.hasFixedWidth
-                ? resourceDesc.widthValue
-                : std::max(
-                      1.0f,
-                      baseWidth *
-                          resourceDesc.widthValue));
-        resource.height = static_cast<uint32_t>(
-            resourceDesc.hasFixedHeight
-                ? resourceDesc.heightValue
-                : std::max(
-                      1.0f,
-                      baseHeight *
-                          resourceDesc.heightValue));
+        const auto extent = [&resourceDesc](bool fixed, float value, float base)
+        {
+            if (fixed) return static_cast<uint32_t>(value);
+            const float scaled = std::max(1.0f, base * value);
+            return static_cast<uint32_t>(resourceDesc.roundUpExtent ? std::ceil(scaled) : scaled);
+        };
+        resource.width = extent(resourceDesc.hasFixedWidth, resourceDesc.widthValue, baseWidth);
+        resource.height = extent(resourceDesc.hasFixedHeight, resourceDesc.heightValue, baseHeight);
 
         vk::ImageUsageFlags usage =
             GetImageUsage(resourceDesc.usage);
@@ -469,8 +465,7 @@ RenderResource RenderGraph::CreateRenderResource(
                 "Image: " + resource.name);
         if (resourceDesc.initializeShaderRead)
         {
-            // 只初始化布局，不表示像素有效。曝光 CS 每帧写完输出才允许下游采样；
-            // 真正的跨帧历史在 owner 的 float32 buffer，不采样该纹理的旧像素。
+            // 只初始化布局；history 需等实际提交采集帧后才能读取旧像素。
             rendererBackend.TransitionImageLayout(
                 resource.image,
                 1,
@@ -759,7 +754,8 @@ Renderpass RenderGraph::CreateRenderpass(
             renderpass.height = fogResources.at(0).height;
             return renderpass;
         }
-        if (renderpass.type == VL::RenderGraphPassType::ParticleSoftDepth)
+        if (renderpass.type == VL::RenderGraphPassType::ParticleSoftDepth ||
+            renderpass.type == VL::RenderGraphPassType::SsrDepthPyramid)
         {
             const auto& softDepthResources =
                 resourcesResolve.at(renderpass.outputResources.at(0));

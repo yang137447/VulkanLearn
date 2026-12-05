@@ -77,6 +77,10 @@ void RenderGraph::MaybeFailDescriptorCreation()
 
 vk::Format RenderGraph::GetFormat(const std::string& formatStr)
 {
+    if (formatStr == "R32G32B32A32_SFLOAT")
+    {
+        return vk::Format::eR32G32B32A32Sfloat;
+    }
     if (formatStr == "A2B10G10R10_UNORM_PACK32")
     {
         return vk::Format::eA2B10G10R10UnormPack32;

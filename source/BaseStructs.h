@@ -128,8 +128,12 @@ struct alignas(16) UBOGlobal
     // xy = 场景逻辑渲染宽高（像素），zw = 1/宽、1/高；地形 TCS 用它把 patch
     // 边投影到屏幕空间，按目标像素数决定细分因子，避免远处过采样。
     Eigen::Vector4f viewportParams = Eigen::Vector4f::Zero();
+    // SSR 历史可用性：0 = 无历史，非零 = 帧序号相位，供屏幕空间反射的抖动采样
+    // 使用；放在末尾以保持既有字段偏移不变。
+    alignas(16) uint32_t frameHistoryAvailable = 0;
     // CSM PCSS 参数：x = tan(sourceAngle / 2)，y = blocker search 半径（texel），
-    // z = 预留，w = 1 表示启用 PCSS。追加在末尾，避免移动既有字段偏移。
+    // z = 预留，w = 1 表示启用 PCSS。紧随其后追加，同样不移动既有字段偏移。
+    // 注意 GLSL 侧同一顺序（vec4 需 16 字节对齐，故位于 1216）。
     Eigen::Vector4f shadowFilteringParameters = Eigen::Vector4f::Zero();
 };
 
@@ -157,7 +161,8 @@ static_assert(offsetof(UBOGlobal, fogParams1) == 1136, "UBOGlobal fogParams1 mus
 static_assert(offsetof(UBOGlobal, fogParams2) == 1152, "UBOGlobal fogParams2 must match GLSL std140 layout");
 static_assert(offsetof(UBOGlobal, fogParams3) == 1168, "UBOGlobal fogParams3 must match GLSL std140 layout");
 static_assert(offsetof(UBOGlobal, viewportParams) == 1184, "UBOGlobal viewportParams must match GLSL std140 layout");
-static_assert(offsetof(UBOGlobal, shadowFilteringParameters) == 1200, "UBOGlobal shadowFilteringParameters must match GLSL std140 layout");
+static_assert(offsetof(UBOGlobal, frameHistoryAvailable) == 1200, "UBOGlobal frameHistoryAvailable must match GLSL std140 layout");
+static_assert(offsetof(UBOGlobal, shadowFilteringParameters) == 1216, "UBOGlobal shadowFilteringParameters must match GLSL std140 layout");
 static_assert(offsetof(UBOGlobal, skyParameters) + offsetof(SkyParametersGPU, sunDirectionIntensity) == 976, "UBOGlobal sunDirectionIntensity must match GLSL std140 layout");
 static_assert(offsetof(UBOGlobal, skyParameters) + offsetof(SkyParametersGPU, sunColorAngularRadius) == 992, "UBOGlobal sunColorAngularRadius must match GLSL std140 layout");
 static_assert(offsetof(UBOGlobal, skyParameters) + offsetof(SkyParametersGPU, zenithColor) == 1008, "UBOGlobal zenithColor must match GLSL std140 layout");

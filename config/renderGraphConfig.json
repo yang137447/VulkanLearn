@@ -63,10 +63,12 @@
             "stencil": "可选硬件 stencil 状态。front/back 共用同一组值；未声明时 testEnable=false，旧 pass 状态不变。字段为 testEnable、writeMask、compareMask、reference、compareOp、failOp、depthFailOp、passOp。启用 stencil 的 pass 必须输出 D24_UNORM_S8_UINT 或 D32_SFLOAT_S8_UINT 附件。"
         },
         "pass": {
-            "type": "必填 pass 行为类型。当前支持 shadow、localShadow、geometry、terrainFeedback、decalStencil、decal、forwardOpaque、sky、sceneColorCopy、forwardTransparent、particleSoftDepth、particle、distortion、postProcess、editorGrid、autoExposure、volumetricFog、fogComposite；name 只作为唯一身份、缓存 key 和调试标签。"
+            "type": "必填 pass 行为类型。当前支持 shadow、localShadow、geometry、terrainFeedback、decalStencil、decal、forwardOpaque、sky、sceneColorCopy、forwardTransparent、particleSoftDepth、particle、distortion、postProcess、editorGrid、autoExposure、volumetricFog、fogComposite、ssrDepthPyramid；name 只作为唯一身份、缓存 key 和调试标签。"
         },
         "resource": {
             "type": "可选资源类型。默认 texture2D；CSM shadowMap 与 volumetricFog 使用 texture2DArray。",
+            "historySource": "可选。同格式同尺寸的本帧输入或已存储输出；唯一消费此历史资源的 postProcess 结束后更新历史。历史图像不按 swapchain image 索引。",
+            "roundUpExtent": "可选。为 true 时，按窗口比例计算的宽高向上取整而非截断。",
             "arrayLayers": "texture2DArray 的物理数组层数。CSM 将它作为最大级联容量；场景 directionalLight.shadow.dynamicShadowCascades 决定活动级联数。",
             "clearColor": "可选四分量颜色清除值；未提供时沿用颜色附件默认灰底 0.2,0.2,0.2,1。",
             "depthSampling": "pass input 可选采样模式：缺省 compare 使用 sampler2DArrayShadow；raw 使用同一深度图的 nearest 原始深度 sampler2DArray，供 PCSS blocker search 读取未比较深度。"
@@ -139,6 +141,75 @@
                 "colorAttachment",
                 "sampled"
             ]
+        },
+        {
+            "name": "ssrDepthBounds",
+            "format": "R32G32B32A32_SFLOAT",
+            "widthScale": 1,
+            "heightScale": 0.5,
+            "roundUpExtent": true,
+            "initialLayout": "shaderRead",
+            "usage": ["storage", "sampled"]
+        },
+        {
+            "name": "ssrOpaqueColor",
+            "format": "R16G16B16A16_SFLOAT",
+            "widthScale": 1,
+            "heightScale": 1,
+            "usage": ["colorAttachment", "sampled", "transferSrc"]
+        },
+        {
+            "name": "ssrHistoryColor",
+            "format": "R16G16B16A16_SFLOAT",
+            "widthScale": 1,
+            "heightScale": 1,
+            "historySource": "ssrOpaqueColor",
+            "usage": ["sampled", "transferDst"]
+        },
+        {
+            "name": "ssrHistoryDepth",
+            "format": "D32_SFLOAT",
+            "widthScale": 1,
+            "heightScale": 1,
+            "historySource": "sceneDepth",
+            "usage": ["sampled", "transferDst"]
+        },
+        {
+            "name": "ssrTrace",
+            "format": "R16G16B16A16_SFLOAT",
+            "widthScale": 1,
+            "heightScale": 1,
+            "usage": ["colorAttachment", "sampled"]
+        },
+        {
+            "name": "ssrReceiver",
+            "format": "R16G16B16A16_SFLOAT",
+            "widthScale": 1,
+            "heightScale": 1,
+            "usage": ["colorAttachment", "sampled", "transferSrc"]
+        },
+        {
+            "name": "ssrResolved",
+            "format": "R16G16B16A16_SFLOAT",
+            "widthScale": 1,
+            "heightScale": 1,
+            "usage": ["colorAttachment", "sampled", "transferSrc"]
+        },
+        {
+            "name": "ssrHistoryReflection",
+            "format": "R16G16B16A16_SFLOAT",
+            "widthScale": 1,
+            "heightScale": 1,
+            "historySource": "ssrResolved",
+            "usage": ["sampled", "transferDst"]
+        },
+        {
+            "name": "ssrHistoryReceiver",
+            "format": "R16G16B16A16_SFLOAT",
+            "widthScale": 1,
+            "heightScale": 1,
+            "historySource": "ssrReceiver",
+            "usage": ["sampled", "transferDst"]
         },
         {
             "name": "sceneColorCopy",
@@ -481,7 +552,8 @@
             "heightScale": 1,
             "usage": [
                 "depthStencilAttachment",
-                "sampled"
+                "sampled",
+                "transferSrc"
             ]
         },
         {
@@ -1176,6 +1248,90 @@
                     "loadOp": "load",
                     "storeOp": "store"
                 }
+            ]
+        },
+        {
+            "name": "ssrOpaqueColorPass",
+            "type": "postProcess",
+            "needCreateMaterial": true,
+            "materialInstancePath": "Common/Materials/Pass/MI_sceneColorCopy.json",
+            "pipelineState": {
+                "useVertexInput": false,
+                "depthTestEnable": false,
+                "depthWriteEnable": false
+            },
+            "input": [{"resource": "sceneColor", "binding": 0}],
+            "output": [{"resource": "ssrOpaqueColor", "loadOp": "clear", "storeOp": "store"}]
+        },
+        {
+            "name": "ssrDepthPyramid",
+            "type": "ssrDepthPyramid",
+            "input": [{"resource": "sceneDepth", "binding": 0}],
+            "output": [{"resource": "ssrDepthBounds", "loadOp": "clear", "storeOp": "store"}]
+        },
+        {
+            "name": "screenSpaceReflections",
+            "type": "postProcess",
+            "needCreateMaterial": true,
+            "materialInstancePath": "Common/Materials/Pass/MI_screenSpaceReflections.json",
+            "pipelineState": {
+                "useVertexInput": false,
+                "depthTestEnable": false,
+                "depthWriteEnable": false
+            },
+            "input": [
+                {"resource": "ssrOpaqueColor", "binding": 0},
+                {"resource": "sceneDepth", "binding": 1},
+                {"resource": "ssrHistoryColor", "binding": 2},
+                {"resource": "ssrHistoryDepth", "binding": 3},
+                {"resource": "gbufferA", "binding": 4},
+                {"resource": "gbufferB", "binding": 5},
+                {"resource": "gbufferC", "binding": 6},
+                {"resource": "gbufferVelocity", "binding": 7},
+                {"resource": "selectionMask", "binding": 8},
+                {"resource": "dbufferA", "binding": 9},
+                {"resource": "dbufferB", "binding": 10},
+                {"resource": "dbufferC", "binding": 11},
+                {"resource": "dbufferD", "binding": 12},
+                {"resource": "dbufferMask", "binding": 13},
+                {"resource": "ssrDepthBounds", "binding": 14}
+            ],
+            "output": [
+                {"resource": "ssrTrace", "loadOp": "clear", "storeOp": "store"},
+                {"resource": "ssrReceiver", "loadOp": "clear", "storeOp": "store"}
+            ]
+        },
+        {
+            "name": "screenSpaceReflectionsResolve",
+            "type": "postProcess",
+            "needCreateMaterial": true,
+            "materialInstancePath": "Common/Materials/Pass/MI_screenSpaceReflectionsResolve.json",
+            "pipelineState": {
+                "useVertexInput": false,
+                "depthTestEnable": false,
+                "depthWriteEnable": false
+            },
+            "input": [
+                {"resource": "ssrOpaqueColor", "binding": 0},
+                {"resource": "sceneDepth", "binding": 1},
+                {"resource": "ssrTrace", "binding": 2},
+                {"resource": "ssrReceiver", "binding": 3},
+                {"resource": "gbufferA", "binding": 4},
+                {"resource": "gbufferB", "binding": 5},
+                {"resource": "gbufferC", "binding": 6},
+                {"resource": "gbufferVelocity", "binding": 7},
+                {"resource": "selectionMask", "binding": 8},
+                {"resource": "dbufferA", "binding": 9},
+                {"resource": "dbufferB", "binding": 10},
+                {"resource": "dbufferC", "binding": 11},
+                {"resource": "dbufferD", "binding": 12},
+                {"resource": "dbufferMask", "binding": 13},
+                {"resource": "ssrHistoryReflection", "binding": 14},
+                {"resource": "ssrHistoryReceiver", "binding": 15}
+            ],
+            "output": [
+                {"resource": "sceneColor", "loadOp": "load", "storeOp": "store"},
+                {"resource": "ssrResolved", "loadOp": "clear", "storeOp": "store"}
             ]
         },
         {

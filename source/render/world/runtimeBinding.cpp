@@ -133,6 +133,7 @@ VL::PreparedRuntimeBinding RenderSystem::PrepareRuntimeBinding(
                 candidateGraph,
                 candidateLightBufferInfos);
     candidateGraph.InitializeAutoExposure(*pipelineFactory, *rendererBackend);
+    candidateGraph.InitializeSsrDepthPyramid(*pipelineFactory, *rendererBackend);
     candidateGraph.InitializeVolumetricFog(
         *pipelineFactory, *rendererBackend, descriptorContext);
     candidateGraph.InitializeLightCulling(

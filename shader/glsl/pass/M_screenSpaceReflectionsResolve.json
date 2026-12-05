@@ -1,0 +1,16 @@
+{
+    "name": "M_screenSpaceReflectionsResolve",
+    "type": "material",
+    "shadingModel": "Unlit",
+    "renderStates": {"renderMode": "Opaque", "cullMode": "Back"},
+    "macros": {},
+    "parameters": {
+        "u_ssrHistoryWeight": {
+            "type": "float",
+            "default": 0.82,
+            "description": "maximum rough reflection history weight; zero keeps the spatial filter only",
+            "range": {"min": 0, "max": 0.95}
+        }
+    },
+    "textures": {}
+}

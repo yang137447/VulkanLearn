@@ -1,0 +1,30 @@
+{
+    "name": "M_screenSpaceReflections",
+    "type": "material",
+    "shadingModel": "Unlit",
+    "renderStates": {
+        "renderMode": "Opaque",
+        "cullMode": "Back"
+    },
+    "macros": {},
+    "parameters": {
+        "u_ssrParams": {
+            "type": "vec4",
+            "default": [1, 0.60, 1600, 12],
+            "description": "history reflection strength, roughness cutoff, maximum ray distance in cm, depth thickness in cm",
+            "channels": {
+                "x": {"name": "strength", "description": "maximum weight of valid screen-space reflection", "range": {"min": 0, "max": 1}},
+                "y": {"name": "maxRoughness", "description": "receiver roughness at which SSR falls back to IBL", "range": {"min": 0.01, "max": 1}},
+                "z": {"name": "maxDistanceCm", "description": "maximum screen-space ray length in world centimeters", "range": {"min": 1, "max": 10000}},
+                "w": {"name": "thicknessCm", "description": "maximum view-depth penetration in centimeters", "range": {"min": 0.01, "max": 100}}
+            }
+        },
+        "u_ssrUseHiZ": {
+            "type": "float",
+            "default": 1,
+            "description": "zero disables conservative depth-pyramid skips for fixed-step comparison",
+            "range": {"min": 0, "max": 1}
+        }
+    },
+    "textures": {}
+}

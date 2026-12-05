@@ -48,6 +48,7 @@ struct RenderResource
     uint32_t height;
     uint32_t arrayLayers = 1;
     std::array<float, 4> clearColor = {0.2f, 0.2f, 0.2f, 1.0f};
+    bool isFrameHistory = false;
 };
 
 class MaterialInstance;
@@ -56,6 +57,7 @@ namespace VL
 {
 class RendererBackendVulkan;
 class AutoExposureCompute;
+class SsrDepthPyramid;
 class VolumetricFogRenderer;
 class LightCullingRenderer;
 struct RendererDescriptorContext;
@@ -218,9 +220,13 @@ public:
     // 当前图没有局部阴影时不返回错误，调用方按“无局部阴影”处理。
     Renderpass* FindCanonicalLocalShadowPass();
     const VL::CompiledRenderGraph& GetCompiledRenderGraph() const { return compiledFrameGraph; }
+    bool HasFrameHistory() const noexcept { return frameHistoryAvailable; }
+    void SetFrameHistoryAvailable(bool available) noexcept { frameHistoryAvailable = available; }
     const nlohmann::json& GetSourceJson() const noexcept { return sourceJson; }
     void InitializeAutoExposure(PipelineFactory& factory, VL::RendererBackendVulkan& backend);
     const std::shared_ptr<VL::AutoExposureCompute>& GetAutoExposure() const noexcept { return autoExposure; }
+    void InitializeSsrDepthPyramid(PipelineFactory& factory, VL::RendererBackendVulkan& backend);
+    const std::shared_ptr<VL::SsrDepthPyramid>& GetSsrDepthPyramid() const noexcept { return ssrDepthPyramid; }
     // 体积雾注入/合成 owner。没有 volumetricFog/fogComposite pass 的自定义图
     // 不会创建它；调用方必须按空指针处理。
     void InitializeVolumetricFog(
@@ -335,6 +341,7 @@ private:
 private:
     std::unordered_map<std::string, std::vector<RenderResource>> resourcesMsaa;
     std::shared_ptr<VL::AutoExposureCompute> autoExposure;
+    std::shared_ptr<VL::SsrDepthPyramid> ssrDepthPyramid;
     std::shared_ptr<VL::VolumetricFogRenderer> volumetricFog;
     std::shared_ptr<VL::LightCullingRenderer> lightCulling;
     std::shared_ptr<VL::Hair::HairSimulationPass> hairSimulation;
@@ -350,6 +357,7 @@ private:
     nlohmann::json sourceJson;
     VL::RendererDescriptorPlanCache descriptorPlanCache;
     uint64_t ownerGeneration = 0;
+    bool frameHistoryAvailable = false;
     TestFaultInjection testFaultInjection;
     size_t testResourceCreationCount = 0;
     size_t testRenderPassCreationCount = 0;

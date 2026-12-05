@@ -135,6 +135,10 @@ void main()
         texture(dbufferEmissive, emissiveScreenUv));
     outSceneColor = forwardColor;
     outSelectionMask = vec4(uboM.selectionData.x * step(0.001, inputs.opacity));
+#if defined(RENDER_MODE_FORWARD_OPAQUE)
+    // R 仍是选中状态；G 标记覆盖了旧 GBuffer 的不透明前向像素。
+    outSelectionMask.g = 1.0;
+#endif
 #if defined(VL_TRESSFX_STRANDS) && VL_TRESSFX_STRANDS
     // 分组预览只改 forward RGB：strand 的 coverage/opacity 已在上方统一为 1，
     // 这里不能碰 alpha，否则会破坏 coverage discard 的保留语义。

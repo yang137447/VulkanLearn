@@ -1,0 +1,51 @@
+#version 450
+
+#include "ssrDepthPyramidLayout.glsl"
+
+layout(local_size_x = 8, local_size_y = 8) in;
+layout(set = 0, binding = 0) uniform sampler2D sceneDepth;
+layout(rgba32f, set = 0, binding = 1) writeonly uniform image2D depthBounds;
+
+shared vec2 localBounds[64];
+
+vec2 MergeBounds(vec2 first, vec2 second)
+{
+    return vec2(min(first.x, second.x), max(first.y, second.y));
+}
+
+void main()
+{
+    ivec2 extent = textureSize(sceneDepth, 0);
+    ivec2 coarsePixel = ivec2(gl_GlobalInvocationID.xy);
+    ivec2 source = coarsePixel * 2;
+    ivec2 edge = extent - 1;
+    float depth00 = texelFetch(sceneDepth, min(source, edge), 0).r;
+    float depth10 = texelFetch(sceneDepth, min(source + ivec2(1, 0), edge), 0).r;
+    float depth01 = texelFetch(sceneDepth, min(source + ivec2(0, 1), edge), 0).r;
+    float depth11 = texelFetch(sceneDepth, min(source + ivec2(1, 1), edge), 0).r;
+    vec2 bounds = vec2(min(min(depth00, depth10), min(depth01, depth11)),
+        max(max(depth00, depth10), max(depth01, depth11)));
+    uint index = gl_LocalInvocationIndex;
+    localBounds[index] = bounds;
+    if (all(lessThan(coarsePixel, SsrDepthLevelSize(extent, 1))))
+        imageStore(depthBounds, coarsePixel, vec4(bounds, 0.0, 0.0));
+    barrier();
+
+    for (int level = 2; level <= SsrDepthLevelCount; ++level)
+    {
+        uint stride = 1u << uint(level - 1);
+        uvec2 localPixel = gl_LocalInvocationID.xy;
+        if (((localPixel.x | localPixel.y) & (stride - 1u)) == 0u)
+        {
+            uint delta = stride >> 1u;
+            bounds = MergeBounds(MergeBounds(localBounds[index], localBounds[index + delta]),
+                MergeBounds(localBounds[index + delta * 8u], localBounds[index + delta * 9u]));
+            localBounds[index] = bounds;
+            ivec2 tile = coarsePixel / int(stride);
+            if (all(lessThan(tile, SsrDepthLevelSize(extent, level))))
+                imageStore(depthBounds, SsrDepthLevelOffset(extent, level) + tile, vec4(bounds, 0.0, 0.0));
+        }
+        // 每层的写线程只访问自身子块；同步后下一层才读归约值。
+        barrier();
+    }
+}
