@@ -1,0 +1,27 @@
+{
+  "name": "M_surfelEmitter",
+  "type": "material",
+  "shadingModel": "DefaultLit",
+  "shaderEvaluation": {
+    "vertex": "M_surfelEmitter.vertex.glsl",
+    "surface": "M_surfelEmitter.surface.glsl"
+  },
+  "renderStates": {
+    "renderMode": "Opaque",
+    "cullMode": "Back"
+  },
+  "macros": {},
+  "parameters": {
+    "u_surfelEmission": {
+      "type": "vec3",
+      "default": [0, 0, 0],
+      "channels": {
+        "x": {"name": "red", "description": "线性红色发射辐亮度", "range": {"min": 0, "max": 10000}},
+        "y": {"name": "green", "description": "线性绿色发射辐亮度", "range": {"min": 0, "max": 10000}},
+        "z": {"name": "blue", "description": "线性蓝色发射辐亮度", "range": {"min": 0, "max": 10000}}
+      },
+      "description": "正面线性 RGB 发射辐亮度（cd/m²），同时用于表面显示和 Surfel GI 烘焙"
+    }
+  },
+  "textures": {}
+}

@@ -73,8 +73,30 @@ void ApplyMaterial(const nlohmann::json& material,
                    std::unordered_map<std::string,
                        std::shared_ptr<const Offline::GroomMap>>& grooms,
                    std::unordered_map<std::string,
-                       std::shared_ptr<const Offline::ColorMap>>& colors)
+                       std::shared_ptr<const Offline::ColorMap>>& colors,
+                   Offline::Vec3* surfelEmission)
 {
+    if (surfelEmission &&
+        material.value("material", std::string()) == "shader/glsl/M_surfelEmitter.json")
+    {
+        const auto& states = material.at("renderStates");
+        if (states.value("renderMode", std::string()) != "Opaque" ||
+            states.value("cullMode", std::string()) != "Back" ||
+            !material.at("macros").empty() || !material.at("textures").empty())
+            throw std::runtime_error("Surfel emitter requires an untextured, one-sided opaque material");
+        const auto& params = material.at("parameters");
+        RequireExactKeys(params, {"u_surfelEmission"}, "Surfel emitter parameters");
+        const auto& radiance = params.at("u_surfelEmission");
+        if (!radiance.is_array() || radiance.size() != 3)
+            throw std::runtime_error("u_surfelEmission requires three radiance channels");
+        const auto emission = Color(radiance, "u_surfelEmission");
+        if (std::max({emission.x, emission.y, emission.z}) > 10000.0)
+            throw std::runtime_error("u_surfelEmission exceeds 10000 cd/m^2");
+        instance.model = Offline::SurfaceModel::Lambert;
+        instance.baseColor = {};
+        *surfelEmission = emission;
+        return;
+    }
     if (!material.contains("offlineModel"))
         throw std::runtime_error("Material has no offlineModel capability");
     instance.model = ParseModel(material);
@@ -302,7 +324,8 @@ RuntimeResult<Offline::RenderInput> BuildOfflineRenderInput(
     const OfflineRenderSettings& settings,
     bool prepareGeometry,
     const std::atomic<std::uint64_t>* latestGeneration,
-    std::uint64_t expectedGeneration)
+    std::uint64_t expectedGeneration,
+    std::vector<Offline::Vec3>* surfelEmissions = nullptr)
 {
     if (snapshot.worldGeneration != assets.worldGeneration)
         return RuntimeResult<Offline::RenderInput>::Failure(MakeRuntimeError(
@@ -436,9 +459,12 @@ RuntimeResult<Offline::RenderInput> BuildOfflineRenderInput(
             }
             Offline::MeshInstance instance = BuildOfflineInstance(
                 *mesh->second, draw.model, Offline::SurfaceModel::Lambert);
+            Offline::Vec3 emission{};
             ApplyMaterial(material->second, assets, instance, input,
-                prepareGeometry, grooms, colors);
+                prepareGeometry, grooms, colors, surfelEmissions ? &emission : nullptr);
             input.scene.instances.push_back(instance);
+            if (surfelEmissions)
+                surfelEmissions->push_back(emission);
         }
         catch (const std::exception& exception)
         {
@@ -468,6 +494,19 @@ RuntimeResult<bool> PreflightOfflineRenderInput(
     if (result.IsFailure())
         return RuntimeResult<bool>::Failure(result.Error());
     return RuntimeResult<bool>::Success(true);
+}
+
+RuntimeResult<SurfelGiSceneInput> BuildSurfelGiSceneInput(
+    const WorldSnapshot& snapshot, const OfflineWorldAssets& assets,
+    const std::atomic<std::uint64_t>* latestRevision, std::uint64_t expectedRevision)
+{
+    SurfelGiSceneInput input;
+    auto geometry = BuildOfflineRenderInput(snapshot, assets, {1, 1, 1, 0, 1, 1},
+        true, latestRevision, expectedRevision, &input.emissiveRadianceByInstance);
+    if (geometry.IsFailure())
+        return RuntimeResult<SurfelGiSceneInput>::Failure(geometry.Error());
+    input.geometry = std::move(geometry.Value());
+    return RuntimeResult<SurfelGiSceneInput>::Success(std::move(input));
 }
 
 } // namespace VL

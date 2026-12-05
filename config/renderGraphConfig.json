@@ -1142,6 +1142,30 @@
                 {
                     "resource": "dbufferEmissive",
                     "binding": 16
+                },
+                {
+                    "resource": "surfelGiBasis",
+                    "source": "worldTexture",
+                    "fallbackResource": "gbufferC",
+                    "binding": 17
+                },
+                {
+                    "resource": "surfelGiBasisUpper",
+                    "source": "worldTexture",
+                    "fallbackResource": "gbufferC",
+                    "binding": 18
+                },
+                {
+                    "resource": "surfelGiBasisThird",
+                    "source": "worldTexture",
+                    "fallbackResource": "gbufferC",
+                    "binding": 19
+                },
+                {
+                    "resource": "surfelGiBasisFourth",
+                    "source": "worldTexture",
+                    "fallbackResource": "gbufferC",
+                    "binding": 20
                 }
             ],
             "output": [

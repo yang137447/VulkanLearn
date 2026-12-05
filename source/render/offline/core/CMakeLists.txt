@@ -1,5 +1,7 @@
 add_library(vl_offline_core STATIC
     renderer.cpp
+    surfelGi.cpp
+    surfelGiLookup.cpp
     renderSession.cpp
     groomPfm.cpp
     colorMap.cpp

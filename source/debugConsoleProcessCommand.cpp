@@ -1530,8 +1530,21 @@ void DebugConsole::ProcessCommand(const std::string& line)
                     runtimeCommand.cameraLookAtValue.y() >>
                     runtimeCommand.cameraLookAtValue.z()))
             {
-                std::cout << "Usage: camera pose <px> <py> <pz> <tx> <ty> <tz>" << std::endl;
+                std::cout << "Usage: camera pose <px> <py> <pz> <tx> <ty> <tz> [--capture <name.bmp>]" << std::endl;
                 return;
+            }
+            std::string option;
+            if (commandStream >> option)
+            {
+                std::string extra;
+                if (option != "--capture" || !(commandStream >> runtimeCommand.stringValue) ||
+                    (commandStream >> extra) ||
+                    runtimeCommand.stringValue.find_first_of("/\\:") != std::string::npos ||
+                    std::filesystem::path(runtimeCommand.stringValue).extension() != ".bmp")
+                {
+                    std::cout << "Usage: camera pose <px> <py> <pz> <tx> <ty> <tz> [--capture <name.bmp>]" << std::endl;
+                    return;
+                }
             }
         }
         else

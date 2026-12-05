@@ -107,6 +107,15 @@ inline void ValidateSceneAssetJson(const nlohmann::json& scene)
             throw std::invalid_argument(
                 "Scene runtimeMode must be authoring or gameplay");
     }
+    if (scene.contains("surfelGi") && !scene.at("surfelGi").is_boolean())
+        throw std::invalid_argument("Scene surfelGi must be a boolean");
+    if (scene.contains("surfelGiVisibility") &&
+        scene.at("surfelGiVisibility") != "exact" && scene.at("surfelGiVisibility") != "hybrid")
+        throw std::invalid_argument("Scene surfelGiVisibility must be exact or hybrid");
+    if (scene.contains("surfelGiProxy") && !scene.at("surfelGiProxy").is_array())
+        throw std::invalid_argument("Scene surfelGiProxy must be an array");
+    if (scene.contains("surfelGiZones") && !scene.at("surfelGiZones").is_object())
+        throw std::invalid_argument("Scene surfelGiZones must be an object");
     if (scene.contains("projectile"))
     {
         const auto& projectile = scene.at("projectile");

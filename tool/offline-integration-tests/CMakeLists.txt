@@ -5,6 +5,9 @@ add_executable(vl_offline_adapter_tests
     offline_display_data_test.cpp
     offline_mode_feedback_test.cpp
     scene_object_type_support_test.cpp
+    surfel_probe_test.cpp
+    ${CMAKE_SOURCE_DIR}/source/mesh/loader/common/mikkTSpaceMeshGenerator.cpp
+    ${CMAKE_SOURCE_DIR}/source/mesh/loader/mesh/assimpSourceAdapter.cpp
     ${CMAKE_SOURCE_DIR}/source/render/offline/offlineMeshAdapter.cpp
     ${CMAKE_SOURCE_DIR}/source/render/offline/offlineSceneAdapter.cpp
     ${CMAKE_SOURCE_DIR}/source/render/offline/offlineColorImage.cpp
@@ -16,7 +19,10 @@ add_executable(vl_offline_adapter_tests
     ${CMAKE_SOURCE_DIR}/source/resource/image/hostImage.cpp)
 target_include_directories(vl_offline_adapter_tests PRIVATE ${CMAKE_SOURCE_DIR}/source)
 target_link_libraries(vl_offline_adapter_tests PRIVATE
-    vl_offline_core Eigen3 Vulkan::Vulkan Json stb_image OpenEXR::OpenEXR)
+    vl_offline_core Eigen3 Vulkan::Vulkan Json stb_image OpenEXR::OpenEXR assimp MikkTSpace)
+if(TARGET vl_prebuilt_runtime_dlls)
+    add_dependencies(vl_offline_adapter_tests vl_prebuilt_runtime_dlls)
+endif()
 vulkanlearn_add_gtest(vl_offline_adapter_tests)
 
 add_executable(vl_offline_coordinator_tests

@@ -4,6 +4,7 @@
 #include "pipeline/pipelineFactory.h"
 #include "render/backend/rendererObjectResourceRegistry.h"
 #include "render/offline/offlineSceneAdapter.h"
+#include "render/postprocess/surfelGiRuntime.h"
 #include "render/resource/rendererResourceCache.h"
 #include "material.h"
 #include "materialInstance.h"
@@ -157,6 +158,8 @@ VL::PreparedRuntimeBinding RenderSystem::PrepareRuntimeBinding(
 
     prepared.windResponseProfiles.Configure(
         prepared.world->GetWindResponseProfiles());
+    prepared.surfelGiRequest = VL::PrepareSurfelGiRequest(
+        std::move(snapshotResult.Value()), prepared.offlineWorldAssets);
     prepared.nextSnapshotFrameIndex =
         nextSnapshotFrameIndex + 1;
     return prepared;
@@ -169,6 +172,8 @@ RenderSystem::CommitPreparedRuntimeBinding(
     activeWorld.swap(prepared.world);
     UpdateTerrainProducerReloadRegistration();
     activeOfflineWorldAssets.swap(prepared.offlineWorldAssets);
+    if (surfelGiRuntime)
+        surfelGiRuntime->Activate(std::move(prepared.surfelGiRequest));
     worldSnapshotBuilder.Swap(
         prepared.snapshotBuilder);
 

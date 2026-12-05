@@ -71,6 +71,23 @@
             "enum": ["authoring", "gameplay"],
             "description": "gameplay 表示没有 C# Play 状态的 native 试玩场景，进入 World 后直接推进破碎/投射物物理；缺省 authoring。"
         },
+        "surfelGi": {
+            "type": "boolean",
+            "description": "启用静态 Lambert 探针的单跳 Surfel GI；缺省关闭。"
+        },
+        "surfelGiVisibility": {
+            "type": "string",
+            "enum": ["exact", "hybrid"],
+            "description": "实时着色的 Surfel GI 插值遮挡，缺省 exact；hybrid 只在方向净空确定时省略线段求交。"
+        },
+        "surfelGiProxy": {
+            "type": "array",
+            "description": "显式替代可见网格的 GI 几何分组。仅 GI worker 读取内容；无效或超预算不影响正常出画。role 为 receiver、source 或 occluder；triangles 使用世界厘米顶点，非 occluder 组额外提供线性 reflectance。"
+        },
+        "surfelGiZones": {
+            "type": "object",
+            "description": "可选四区接收布局：用 leftEndZCm、rightBeginZCm 切开底层左中右，用 upperBeginYCm 分出二层；烘焙时对齐到最近的世界网格边界。"
+        },
         "projectile": {
             "type": "object",
             "description": "可选投射物配方；配置后 projectileRuntime 使用显式材质和弹道参数，不再扫描场景对象猜材质。",

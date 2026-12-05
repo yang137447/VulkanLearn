@@ -76,6 +76,8 @@ namespace VL
 {
 class World;
 struct OfflineWorldAssets;
+struct SurfelGiBakeRequest;
+class SurfelGiRuntime;
 struct TerrainStreamingState;
 class RendererBackendVulkan;
 class ShaderReloadCoordinator;
@@ -91,6 +93,7 @@ struct PreparedRuntimeBinding
 {
     std::shared_ptr<const World> world;
     std::shared_ptr<const OfflineWorldAssets> offlineWorldAssets;
+    std::shared_ptr<const SurfelGiBakeRequest> surfelGiRequest;
     WorldSnapshotBuilder snapshotBuilder;
     RenderScene renderScene;
     ResolvedRenderScene resolvedRenderScene;
@@ -428,10 +431,7 @@ private:
     friend class VL::MaterialInstancePreviewSession;
     friend class VL::OfflineMaterialInstancePreviewSession;
 
-    RenderSystem()
-        : materialInstancePreviewAdapter(*this)
-    {
-    }
+    RenderSystem();
     std::optional<VL::MaterialInstancePreviewWorldIdentity>
     GetActiveWorldIdentity() const override;
     VL::MaterialInstancePreviewAdapterResult
@@ -699,6 +699,7 @@ private:
     std::atomic<VL::OfflineAov> offlineAov{VL::OfflineAov::Combined};
     std::atomic<float> offlineExposure{1.0f};
     std::unique_ptr<VL::OfflineRenderCoordinator> offlineCoordinator;
+    std::unique_ptr<VL::SurfelGiRuntime> surfelGiRuntime;
     VL::OfflineDisplayVulkan offlineDisplay;
     VL::WorldSnapshotPtr currentOfflineSnapshot;
     VL::OfflineCameraMotionPolicy offlineCameraMotionPolicy;

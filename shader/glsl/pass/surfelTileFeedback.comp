@@ -1,0 +1,156 @@
+#version 450
+
+#define VL_SURFEL_GI_TILE_FEEDBACK
+#include "surfelGiLookup.glsl"
+#include "../common/shadingModel.glsl"
+
+layout(local_size_x = 8, local_size_y = 8) in;
+layout(set = 0, binding = 0) uniform sampler2D sceneDepth;
+layout(set = 0, binding = 1) uniform sampler2D gbufferB;
+layout(set = 0, binding = 7) uniform sampler2D gbufferA;
+layout(set = 0, binding = 8) uniform sampler2D gbufferVelocity;
+struct ReceiverPoint
+{
+    vec4 position;
+    vec4 normal;
+};
+layout(std430, set = 0, binding = 6) buffer TileFeedback
+{
+    mat4 inverseViewProjection;
+    ivec4 tileRect;
+    ivec4 sampling;
+    vec4 cameraPosition;
+    ReceiverPoint points[512];
+} feedback;
+
+float LoadFeedbackDepth(ivec2 pixel, ivec2 extent)
+{
+    if (any(lessThan(pixel, ivec2(0))) || any(greaterThanEqual(pixel, extent)))
+        return 1.0;
+    return texelFetch(sceneDepth, pixel, 0).r;
+}
+
+vec3 ReconstructFeedbackPosition(ivec2 pixel, ivec2 extent, float depth)
+{
+    vec2 ndc = (vec2(pixel) + 0.5) * 2.0 / vec2(extent) - 1.0;
+    vec4 world = feedback.inverseViewProjection * vec4(ndc, depth, 1.0);
+    return world.xyz / world.w;
+}
+
+bool FeedbackTangent(ivec2 pixel, ivec2 extent, ivec2 axis, float depth, vec3 center, out vec3 tangent)
+{
+    float minus = LoadFeedbackDepth(pixel - axis, extent);
+    float minusTwo = LoadFeedbackDepth(pixel - 2 * axis, extent);
+    float plus = LoadFeedbackDepth(pixel + axis, extent);
+    float plusTwo = LoadFeedbackDepth(pixel + 2 * axis, extent);
+    float minusError = max(minus, minusTwo) < 1.0 ? abs((minus - depth) - (minusTwo - minus)) : 1.0;
+    float plusError = max(plus, plusTwo) < 1.0 ? abs((plus - depth) - (plusTwo - plus)) : 1.0;
+    bool useMinus = minusError < plusError ||
+        (minusError == plusError && abs(minus - depth) < abs(plus - depth));
+    float neighbor = useMinus ? minus : plus;
+    float error = useMinus ? minusError : plusError;
+    if (error > max(2e-6, 0.25 * abs(neighbor - depth)))
+        return false;
+    vec3 neighborPoint = ReconstructFeedbackPosition(pixel + (useMinus ? -axis : axis), extent, neighbor);
+    tangent = useMinus ? center - neighborPoint : neighborPoint - center;
+    return true;
+}
+
+bool ReconstructFeedbackNormal(ivec2 pixel, ivec2 extent, float depth, vec3 center,
+                               vec3 materialNormal, out vec3 normal)
+{
+    vec3 horizontal;
+    vec3 vertical;
+    if (!FeedbackTangent(pixel, extent, ivec2(1, 0), depth, center, horizontal) ||
+        !FeedbackTangent(pixel, extent, ivec2(0, 1), depth, center, vertical))
+        return false;
+    vec3 area = cross(horizontal, vertical);
+    float areaSquared = dot(area, area);
+    if (!(areaSquared > 1e-14) || isinf(areaSquared))
+        return false;
+    normal = area * inversesqrt(areaSquared);
+    if (dot(normal, materialNormal) < 0.0)
+        normal = -normal;
+    return true;
+}
+
+float ReceiverGap(vec3 point, vec3 normal)
+{
+    int block;
+    int cell;
+    vec3 toLight;
+    bool prefersClearance;
+    if (LocateSurfelGiCell(point, block, cell, toLight, prefersClearance) != SURFEL_GI_PUBLISHED)
+        return 0.0;
+    ivec4 indices = ivec4(SurfelGiBlockTexel(block, cell));
+    float nearestSquared = 38.0 * 38.0;
+    for (int candidate = 0; candidate < min(indices.y, 16); ++candidate)
+    {
+        int sampleIndex = int(SurfelGiBlockTexel(block, indices.x + candidate).x);
+        vec3 delta = point - SurfelGiBlockTexel(block, sampleIndex).xyz;
+        float distanceSquared = dot(delta, delta);
+        if (distanceSquared >= nearestSquared)
+            continue;
+        vec3 axis = SurfelGiBlockTexel(block, sampleIndex + 1).xyz;
+        if (dot(axis, normal) >= 0.9 && abs(dot(delta, axis)) <= 0.5)
+            nearestSquared = distanceSquared;
+    }
+    return clamp((nearestSquared - 625.0) / (1444.0 - 625.0), 0.0, 1.0);
+}
+
+void main()
+{
+    ivec2 slot = ivec2(gl_GlobalInvocationID.xy);
+    int index = slot.x + slot.y * 32;
+    feedback.points[index].position = vec4(0.0);
+    ivec2 count = min(feedback.tileRect.zw, ivec2(32, 16));
+    if (any(greaterThanEqual(slot, count)))
+        return;
+    bool automatic = feedback.sampling.x >= 0;
+    int phase = max(0, feedback.sampling.x);
+    ivec2 jitter = automatic ? ivec2(phase % 4, (phase / 4) % 4) : ivec2(2);
+    ivec2 tile = feedback.tileRect.xy + ((slot * 4 + jitter) * feedback.tileRect.zw) / (count * 4);
+    ivec2 extent = textureSize(sceneDepth, 0);
+    float best = 0.0;
+    ivec2 bestPixel;
+    float bestDepth;
+    vec3 bestPoint;
+    vec3 bestNormal;
+    for (int probe = 0; probe < 4; ++probe)
+    {
+        ivec2 pixel = tile * 16 + (automatic ? 2 * jitter + 1 : ivec2(6)) + 8 * ivec2(probe % 2, probe / 2);
+        if (any(greaterThanEqual(pixel, extent)))
+            continue;
+        float depth = texelFetch(sceneDepth, pixel, 0).r;
+        uint model = uint(texelFetch(gbufferB, pixel, 0).a * 255.0 + 0.5) & 0x0fu;
+        if (depth >= 1.0 || model != SHADING_MODEL_DEFAULT_LIT || texelFetch(gbufferVelocity, pixel, 0).w > 0.0)
+            continue;
+        vec3 point = ReconstructFeedbackPosition(pixel, extent, depth);
+        if (any(isnan(point)) || any(isinf(point)))
+            continue;
+        vec3 materialNormal = texelFetch(gbufferA, pixel, 0).rgb * 2.0 - 1.0;
+        float gap = automatic ? ReceiverGap(point, normalize(materialNormal)) : (SurfelTileCellIsEmpty(point) ? 1.0 : 0.0);
+        if (automatic)
+        {
+            vec3 cameraDelta = point - feedback.cameraPosition.xyz;
+            vec2 screen = (vec2(pixel) + 0.5) / vec2(extent);
+            float focus = 1.0 / (1.0 + 6.0 * dot(screen - vec2(0.5, 0.82), screen - vec2(0.5, 0.82)));
+            gap *= focus / (1.0 + dot(cameraDelta, cameraDelta) / 40000.0);
+        }
+        if (gap <= best)
+            continue;
+        best = gap;
+        bestPixel = pixel;
+        bestDepth = depth;
+        bestPoint = point;
+        bestNormal = materialNormal;
+        if (!automatic)
+            break;
+    }
+    if (best <= 0.0)
+        return;
+    vec3 geometricNormal;
+    bool reconstructed = ReconstructFeedbackNormal(bestPixel, extent, bestDepth, bestPoint, bestNormal, geometricNormal);
+    feedback.points[index].normal = vec4(reconstructed ? geometricNormal : bestNormal, best);
+    feedback.points[index].position = vec4(bestPoint, 1.0);
+}

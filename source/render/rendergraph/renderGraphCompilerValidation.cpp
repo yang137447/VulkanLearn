@@ -527,6 +527,7 @@ RuntimeResult<std::vector<CompiledRenderGraphPassInputDescriptor>> CompilePassIn
     }
 
     std::vector<CompiledRenderGraphPassInputDescriptor> inputs;
+    std::vector<std::string> fallbackResources;
     std::unordered_set<uint32_t> inputBindings;
     uint32_t defaultBinding = 0;
     for (const nlohmann::json& inputNode : passNode["input"])
@@ -562,6 +563,16 @@ RuntimeResult<std::vector<CompiledRenderGraphPassInputDescriptor>> CompilePassIn
         CompiledRenderGraphPassInputDescriptor descriptor;
         descriptor.resource = resourceName;
         descriptor.source = source;
+        if (inputNode.contains("fallbackResource") &&
+            (source != "worldTexture" || !HasStringField(inputNode, "fallbackResource") ||
+             inputNode.at("fallbackResource").get<std::string>().empty()))
+        {
+            return RuntimeResult<std::vector<CompiledRenderGraphPassInputDescriptor>>::Failure(MakeCompileError(
+                "RenderGraphCompiler.InvalidInputFallback",
+                "Only worldTexture inputs can name a nonempty fallbackResource.",
+                passName + ":" + resourceName));
+        }
+        fallbackResources.push_back(inputNode.value("fallbackResource", std::string()));
         if (inputNode.contains("binding"))
         {
             if (!inputNode["binding"].is_number_unsigned())
@@ -589,6 +600,21 @@ RuntimeResult<std::vector<CompiledRenderGraphPassInputDescriptor>> CompilePassIn
         inputBindings.insert(descriptor.binding);
         inputs.push_back(std::move(descriptor));
         ++defaultBinding;
+    }
+    for (std::size_t index = 0; index < inputs.size(); ++index)
+    {
+        const auto& fallback = fallbackResources[index];
+        if (fallback.empty())
+            continue;
+        const auto existing = std::find_if(inputs.begin(), inputs.end(), [&](const auto& candidate) {
+            return candidate.source == "renderGraph" && candidate.resource == fallback;
+        });
+        if (existing == inputs.end())
+            return RuntimeResult<std::vector<CompiledRenderGraphPassInputDescriptor>>::Failure(MakeCompileError(
+                "RenderGraphCompiler.InvalidInputFallback",
+                "A worldTexture fallbackResource must be an existing graph input of the same pass.",
+                passName + ":" + fallback));
+        inputs[index].fallbackBinding = existing->binding;
     }
     return RuntimeResult<std::vector<CompiledRenderGraphPassInputDescriptor>>::Success(std::move(inputs));
 }

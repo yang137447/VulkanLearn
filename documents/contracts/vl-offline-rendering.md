@@ -55,6 +55,36 @@ documented texture/groom formats. Unsupported features fail preflight rather
 than silently falling back to DefaultLit. Large-texture synchronous preflight
 latency and cross-GPU/driver behavior are not yet characterized.
 
+### Surfel GI CPU reference
+
+`core/surfelGi.*` bakes an independent CPU reference from frozen, untextured
+Lambert mesh instances in world centimetres. Uniform triangle subdivision
+stores sample area in cm² and preserves transformed surface orientation. A
+world-space BVH checks directional light visibility and finite links between
+samples. The gather uses both facing cosines and an area-regularized inverse
+square weight; each row is bounded by the transfer radius, neighbor budget
+and total diffuse hemisphere weight (`π`). The default bake caps samples at
+4096 and rejects budget overflow rather than dropping triangles.
+
+Relighting accepts RGB incident directional irradiance for the baked direction
+and returns outgoing direct radiance (`reflectance × E × cos/π`),
+directional bounce irradiance and independent emissive irradiance. A zero
+direction represents an emissive-only bake. Constant per-instance emission
+contributes through the same one-sided area transfer; no result is fed back
+as an additional bounce. The [realtime probe](surfel-gi-runtime.md) uses the
+same per-receiver transport with a shared prepared scene, packs receiver
+blocks independently and resolves unit-light and emissive terms on the GPU.
+The offline path tracer is unchanged.
+
+`SurfelGi.*` in `vl_offline_core_tests` checks the transport equations and
+sampling. `SurfelGiProbe.*` in `vl_offline_adapter_tests` uses the paired
+`Maps/SC_surfel_gi_probe/SC_surfel_gi_probe.json` fixture and its actual mesh and
+material assets. It checks that the selected floor sample retains its red
+bounce when the red wall is outside the camera frustum, that the far sample
+receives red without the blocker but not with it, and that changes to light
+intensity and color scale the bounce without rebaking. The asset-dependent
+test is skipped when the fixture is not present.
+
 The paper-specific `AshikhminVelvet` closure is offline-only. It owns a
 per-effective-material numerical table for the paper's inverse-Gaussian
 normal distribution, projected-area function `g`, and directional

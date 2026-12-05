@@ -104,6 +104,10 @@ void main()
     // Eye 的 z/w 有既定语义，因此只对普通 GBuffer 表面写入标记。
     if (surface.shadingModel != SHADING_MODEL_EYE)
         outGBufferVelocity.z = uboM.selectionData.x;
+#if defined(VL_SKINNED_MESH) && VL_SKINNED_MESH
+    if (surface.shadingModel == SHADING_MODEL_DEFAULT_LIT)
+        outGBufferVelocity.w = 1.0;
+#endif
     outGBufferF = gbuffer.gbufferF;
     outSceneColorBase = gbuffer.sceneColorBase;
 #else

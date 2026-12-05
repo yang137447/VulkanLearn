@@ -38,4 +38,15 @@ RuntimeResult<bool> PreflightOfflineRenderInput(
     const OfflineWorldAssets& assets,
     const OfflineRenderSettings& settings);
 
+struct SurfelGiSceneInput
+{
+    Offline::RenderInput geometry;
+    std::vector<Offline::Vec3> emissiveRadianceByInstance;
+};
+
+RuntimeResult<SurfelGiSceneInput> BuildSurfelGiSceneInput(
+    const WorldSnapshot& snapshot, const OfflineWorldAssets& assets,
+    const std::atomic<std::uint64_t>* latestRevision = nullptr,
+    std::uint64_t expectedRevision = 0);
+
 } // namespace VL

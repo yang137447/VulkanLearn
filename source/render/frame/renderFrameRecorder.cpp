@@ -48,6 +48,7 @@
 #include "render/frontend/renderScene.h"
 #include "render/postprocess/postProcessControls.h"
 #include "render/postprocess/ssrDepthPyramid.h"
+#include "render/postprocess/surfelGiRuntime.h"
 #include "render/resource/rendererResourceCache.h"
 #include "render/resource/terrainPageBakeGpu.h"
 #include "render/resource/terrainCompositedService.h"
@@ -681,6 +682,21 @@ void RenderFrameRecorder::RecordAndSubmitCurrentRenderScene(
     // 新驻留页才能以“本帧提交”而不是过期 feedback epoch 起算安全窗。
     const uint64_t feedbackSubmittedEpoch =
         static_cast<uint64_t>(ctx.currentFrame) + 1;
+    struct SurfelGiUploadFrame
+    {
+        SurfelGiRuntime* runtime;
+        const RendererFrameContext& frame;
+        uint64_t epoch;
+        uint32_t rows = 0;
+        bool receiverFeedback = false;
+        ~SurfelGiUploadFrame()
+        {
+            if (runtime && rows != 0 && frame.disposition.Phase() == AcquiredFramePhase::Submitted)
+                runtime->ConfirmUpload(rows, epoch);
+            if (runtime && receiverFeedback && frame.disposition.Phase() == AcquiredFramePhase::Submitted)
+                runtime->ConfirmReceiverFeedback(epoch);
+        }
+    } surfelGiUpload{ctx.surfelGiRuntime, frameContext, feedbackSubmittedEpoch};
     // Console 的预算命令只写 atomic；这里在渲染线程、任何驻留变更之前消费，
     // 保证本帧 feedback/淘汰/上传都看到同一个 residentCapacity。
     if (terrainFeedbackStreaming)
@@ -838,6 +854,12 @@ void RenderFrameRecorder::RecordAndSubmitCurrentRenderScene(
             compositedTransaction.service->RecordUploads(
                 commandBuffer, frameIndex, frameContext.completedEpoch, frameIdentity.renderFrame);
             ctx.gpuTimer.EndPass(commandBuffer, uploadTimed);
+        }
+        if (ctx.surfelGiRuntime)
+        {
+            surfelGiUpload.rows = ctx.surfelGiRuntime->RecordFrame(
+                commandBuffer, ctx.backend, RendererResourceCache::GetInstance(), ctx.gpuTimer,
+                ctx.renderScene.worldGeneration, frameContext.completedEpoch, ctx.renderScene.camera);
         }
         renderGraph.SafeUpdateCurrentImageWorldBindings(
             ctx.backend, RendererResourceCache::GetInstance(), ctx.swapChainImageIndex);
@@ -1058,6 +1080,41 @@ void RenderFrameRecorder::RecordAndSubmitCurrentRenderScene(
                     shadowCasterCullStats;
             }
             ctx.gpuTimer.EndPass(commandBuffer, passTimed);
+            if (renderPassName == "deferredLighting" && ctx.surfelGiRuntime)
+            {
+                const auto& resources = renderGraph.GetResourcesResolve();
+                const auto depth = resources.find("sceneDepth");
+                const auto material = resources.find("gbufferB");
+                const auto normal = resources.find("gbufferA");
+                const auto velocity = resources.find("gbufferVelocity");
+                const auto& compiledResources = renderGraph.GetCompiledRenderGraph().resources;
+                const auto transferable = std::find_if(compiledResources.begin(), compiledResources.end(),
+                    [](const auto& resource) {
+                        return resource.name == "sceneDepth" &&
+                            std::find(resource.usage.begin(), resource.usage.end(), "transferSrc") != resource.usage.end();
+                    });
+                if (ctx.surfelGiRuntime->UsesTileFeedback() && ctx.surfelGiPipelineFactory &&
+                    depth != resources.end() && material != resources.end() && normal != resources.end() &&
+                    velocity != resources.end() &&
+                    std::find(renderPass.inputResources.begin(), renderPass.inputResources.end(), "gbufferVelocity") !=
+                        renderPass.inputResources.end() &&
+                    std::find(renderPass.inputResources.begin(), renderPass.inputResources.end(), "gbufferA") !=
+                        renderPass.inputResources.end() &&
+                    std::find(renderPass.inputResources.begin(), renderPass.inputResources.end(), "sceneDepth") !=
+                        renderPass.inputResources.end() &&
+                    std::find(renderPass.inputResources.begin(), renderPass.inputResources.end(), "gbufferB") !=
+                        renderPass.inputResources.end())
+                    surfelGiUpload.receiverFeedback = ctx.surfelGiRuntime->RecordTileFeedback(
+                        commandBuffer, ctx.backend, *ctx.surfelGiPipelineFactory,
+                        depth->second.at(ctx.swapChainImageIndex), material->second.at(ctx.swapChainImageIndex),
+                        normal->second.at(ctx.swapChainImageIndex),
+                        velocity->second.at(ctx.swapChainImageIndex),
+                        ctx.renderScene.worldGeneration, ctx.renderScene.camera);
+                else if (depth != resources.end() && transferable != compiledResources.end())
+                    surfelGiUpload.receiverFeedback = ctx.surfelGiRuntime->RecordReceiverFeedback(
+                        commandBuffer, ctx.backend, depth->second.at(ctx.swapChainImageIndex),
+                        ctx.renderScene.worldGeneration, ctx.renderScene.camera);
+            }
             if (renderPass.type == VL::RenderGraphPassType::TerrainFeedback)
             {
                 const bool qualityTimed =

@@ -2,6 +2,7 @@
 
 #include <array>
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -94,6 +95,7 @@ struct CompiledRenderGraphPassInputDescriptor
     // renderGraph 读取图内 attachment；worldTexture 读取 candidate World-local texture。
     std::string source = "renderGraph";
     uint32_t binding = 0;
+    std::optional<uint32_t> fallbackBinding;
 };
 
 enum class CompiledDepthCompareOp

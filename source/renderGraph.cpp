@@ -94,6 +94,27 @@ void Renderpass::CreateUniformBuffers()
     // Pass parameters live in MaterialInstance UBOs; Renderpass itself owns no
     // extra per-pass uniform buffer.
 }
+
+namespace
+{
+const vk::DescriptorImageInfo& ResolveWorldTextureInput(
+    const VL::CompiledRenderGraphPassInputDescriptor& input,
+    const VL::DescriptorBindingSnapshot& snapshot,
+    const std::vector<vk::DescriptorImageInfo>& graphInputs)
+{
+    if (snapshot)
+    {
+        const auto found = snapshot->descriptors.find(input.resource);
+        if (found != snapshot->descriptors.end())
+            return found->second;
+    }
+    if (input.fallbackBinding && *input.fallbackBinding < graphInputs.size() &&
+        graphInputs[*input.fallbackBinding].imageView)
+        return graphInputs[*input.fallbackBinding];
+    throw std::runtime_error("Renderpass external worldTexture is not active: " + input.resource);
+}
+}
+
 void Renderpass::SetupDescriptors(
     const RenderGraph& renderGraph,
     VL::RendererBackendVulkan& rendererBackend,
@@ -131,29 +152,7 @@ void Renderpass::SetupDescriptors(
             const std::string& inputResource = inputDescriptor.resource;
             const RenderResource* resource = nullptr;
             if (inputDescriptor.source == "worldTexture")
-            {
-                if (descriptorContext.resourceCache == nullptr)
-                {
-                    throw std::runtime_error(
-                        "Renderpass external input is missing a resource cache: " +
-                        name + ":" + inputResource);
-                }
-                const auto descriptor = worldBindings->descriptors.find(inputResource);
-                if (descriptor == worldBindings->descriptors.end())
-                {
-                    throw std::runtime_error(
-                        "Renderpass external worldTexture is not active: " +
-                        name + ":" + inputResource);
-                }
-                if (inputDescriptor.binding >= inputDescriptorImageInfos[imageIndex].size())
-                {
-                    inputDescriptorImageInfos[imageIndex].resize(
-                        inputDescriptor.binding + 1);
-                }
-                inputDescriptorImageInfos[imageIndex][inputDescriptor.binding] =
-                    descriptor->second;
                 continue;
-            }
             
             const auto& resolveMap = renderGraph.GetResourcesResolve();
             auto resolveIt = resolveMap.find(inputResource);
@@ -197,6 +196,17 @@ void Renderpass::SetupDescriptors(
                 inputDescriptorImageInfos[imageIndex].resize(inputDescriptor.binding + 1);
             }
             inputDescriptorImageInfos[imageIndex][inputDescriptor.binding] = imageInfo;
+        }
+        auto& graphInputs = inputDescriptorImageInfos[imageIndex];
+        for (const auto& inputDescriptor : inputDescriptorPlan)
+        {
+            if (inputDescriptor.source != "worldTexture")
+                continue;
+            const vk::DescriptorImageInfo imageInfo =
+                ResolveWorldTextureInput(inputDescriptor, worldBindings, graphInputs);
+            if (inputDescriptor.binding >= graphInputs.size())
+                graphInputs.resize(inputDescriptor.binding + 1);
+            graphInputs[inputDescriptor.binding] = imageInfo;
         }
     }
 }
@@ -243,9 +253,7 @@ void RenderGraph::SafeUpdateCurrentImageWorldBindings(
         {
             if (input.source != "worldTexture")
                 continue;
-            const auto found = snapshot->descriptors.find(input.resource);
-            if (found == snapshot->descriptors.end() ||
-                imageIndex >= pass.descriptorSets.size() ||
+            if (imageIndex >= pass.descriptorSets.size() ||
                 pass.descriptorSets[imageIndex].size() <= 3 ||
                 input.binding >= pass.inputDescriptorImageInfos[imageIndex].size())
                 throw std::runtime_error("World descriptor refresh plan no longer matches graph");
@@ -254,7 +262,8 @@ void RenderGraph::SafeUpdateCurrentImageWorldBindings(
                 .setDstBinding(input.binding)
                 .setDescriptorType(vk::DescriptorType::eCombinedImageSampler)
                 .setDescriptorCount(1)
-                .setPImageInfo(&found->second);
+                .setPImageInfo(&ResolveWorldTextureInput(
+                    input, snapshot, pass.inputDescriptorImageInfos[imageIndex]));
             writes.push_back(write);
         }
         if (!writes.empty())
@@ -265,7 +274,7 @@ void RenderGraph::SafeUpdateCurrentImageWorldBindings(
         for (const auto& input : pass.inputDescriptorPlan)
             if (input.source == "worldTexture")
                 pass.inputDescriptorImageInfos[imageIndex][input.binding] =
-                    snapshot->descriptors.at(input.resource);
+                    ResolveWorldTextureInput(input, snapshot, pass.inputDescriptorImageInfos[imageIndex]);
         owner.InstallAfterFence(snapshot, pass.worldBindingRegistryLease);
     }
 }

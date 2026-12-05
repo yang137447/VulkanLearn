@@ -1101,6 +1101,12 @@ void RuntimeCommandExecutor::ExecuteCommand(
             diagnostics.ReportInfo(
                 "Camera pose set: position=" + FormatVector3(camera->GetPosition()) +
                 ", forward=" + FormatVector3(camera->GetForwardVector()));
+            if (!command.stringValue.empty())
+            {
+                const std::string screenshotPath = ResolveScreenshotPath(command, runtimeConfig);
+                renderSystem.RequestScreenshot(screenshotPath);
+                diagnostics.ReportInfo("Screenshot queued: " + screenshotPath);
+            }
         }
         else
         {

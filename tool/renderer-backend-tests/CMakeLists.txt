@@ -9,6 +9,7 @@ add_executable(vl_renderer_backend_tests
     decal_emissive_test.cpp
     glass_refraction_graph_test.cpp
     screen_space_reflections_graph_test.cpp
+    surfel_gi_graph_test.cpp
     particle_light_gpu_test.cpp
     particle_light_brightness_test.cpp
     particle_curve_tangent_test.cpp

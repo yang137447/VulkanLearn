@@ -158,6 +158,20 @@ bool IsRawDebugView(int debugMode)
         case 87:
         case 88:
         case 89:
+        case 92:
+        case 112:
+        case 113:
+        case 114:
+        case 115:
+        case 116:
+        case 117:
+        case 118:
+        case 121:
+        case 123:
+        case 124:
+        case 125:
+        case 126:
+        case 127:
             return true;
         default:
             return false;

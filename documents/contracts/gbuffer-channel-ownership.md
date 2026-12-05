@@ -165,7 +165,8 @@ high 4 bits = SelectiveOutputMask     (DecodeGBufferFlags,        gbufferCodec.g
   `velocity.z = selectionData.x`（`base.frag.glsl:57-60`）；forward 路径则写独立的
   `selectionMask` 附件的 R。G 在 `forwardOpaque` 中标记前向覆盖，仅在透明 pass 前由 SSR 消费。
   两条路径的选中语义不同，不要混用。
-- `gbufferVelocity.zw` 对普通表面为 0；Eye 把 `pupilRadius/irisRadius` 与
+- `gbufferVelocity.w` 对 DefaultLit 蒙皮表面为 1，供自动 surfel 提名排除蒙皮接收点；
+  普通静态表面为 0。Eye 把 `pupilRadius/irisRadius` 与
   `limbusWidth/irisRadius` 存在这里。
 
 ## 5. 打包与版本纪律

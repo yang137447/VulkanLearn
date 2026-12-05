@@ -77,15 +77,36 @@ std::shared_ptr<Texture> Texture::CreateEmptyArray(
     VL::RendererBackendVulkan& rendererBackend,
     const EmptyArrayDesc& desc)
 {
+    auto texture = CreateUninitializedImage(rendererBackend, desc, vk::ImageViewType::e2DArray);
+    rendererBackend.TransitionImageLayout(
+        texture->image, 1, desc.format, vk::ImageLayout::eUndefined,
+        vk::ImageLayout::eShaderReadOnlyOptimal, 0, desc.arrayLayers);
+    return texture;
+}
+
+std::shared_ptr<Texture> Texture::CreateUninitialized2D(
+    VL::RendererBackendVulkan& rendererBackend,
+    const EmptyArrayDesc& desc)
+{
+    if (desc.arrayLayers != 1)
+        throw std::invalid_argument("An uninitialized 2D texture requires one layer");
+    return CreateUninitializedImage(rendererBackend, desc, vk::ImageViewType::e2D);
+}
+
+std::shared_ptr<Texture> Texture::CreateUninitializedImage(
+    VL::RendererBackendVulkan& rendererBackend,
+    const EmptyArrayDesc& desc,
+    vk::ImageViewType viewType)
+{
     if (desc.width == 0 || desc.height == 0 || desc.arrayLayers == 0)
     {
         throw std::invalid_argument(
-            "Texture::CreateEmptyArray requires non-zero extent and layer count");
+            "Uninitialized texture requires non-zero extent and layer count");
     }
     if (desc.format == vk::Format::eUndefined)
     {
         throw std::invalid_argument(
-            "Texture::CreateEmptyArray requires a concrete format");
+            "Uninitialized texture requires a concrete format");
     }
 
     const std::string debugName = desc.debugName.empty()
@@ -106,27 +127,14 @@ std::shared_ptr<Texture> Texture::CreateEmptyArray(
             vk::ImageUsageFlagBits::eTransferSrc)
         .setSharingMode(vk::SharingMode::eExclusive)
         .setInitialLayout(vk::ImageLayout::eUndefined);
+    std::unique_ptr<Texture> texture(new Texture());
+    texture->rendererBackend = &rendererBackend;
     const std::pair<vk::Image, vk::DeviceMemory> created =
         rendererBackend.CreateImage(
             createInfo,
             vk::MemoryPropertyFlagBits::eDeviceLocal,
             "Texture: " + debugName);
 
-    // 未定义内容先进入只读 layout；调用方随后用 clear/copy 填充时再按合法
-    // 往返转换。这样空纹理创建本身不需要 CPU 像素，也不做 waitIdle。
-    rendererBackend.TransitionImageLayout(
-        created.first,
-        1,
-        desc.format,
-        vk::ImageLayout::eUndefined,
-        vk::ImageLayout::eShaderReadOnlyOptimal,
-        0,
-        desc.arrayLayers);
-
-    // 先由 unique_ptr 持有半成品：view/sampler 创建失败时析构函数会统一
-    // 销毁已创建的 image/view/sampler，不会泄漏显存。
-    std::unique_ptr<Texture> texture(new Texture());
-    texture->rendererBackend = &rendererBackend;
     texture->image = created.first;
     texture->imageMemory = created.second;
     texture->mipLevels = 1;
@@ -135,7 +143,7 @@ std::shared_ptr<Texture> Texture::CreateEmptyArray(
     texture->imageHandle = rendererBackend.GetImageHandle(created.first);
     texture->imageView = rendererBackend.CreateImageView(
         created.first,
-        vk::ImageViewType::e2DArray,
+        viewType,
         desc.format,
         vk::ImageAspectFlagBits::eColor,
         0,

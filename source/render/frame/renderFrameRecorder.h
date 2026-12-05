@@ -19,6 +19,7 @@
 #include "render/offline/offlineRenderCoordinator.h"
 
 struct Renderpass;
+class PipelineFactory;
 
 namespace VL
 {
@@ -36,6 +37,7 @@ class TerrainFeedbackRuntime;
 class HairRuntime;
 class UiOverlayRendererVulkan;
 class TerrainCaptureFrameBridge;
+class SurfelGiRuntime;
 struct UiRenderSnapshotQueue;
 struct OfflinePublishedResult;
 
@@ -92,6 +94,8 @@ struct RenderFrameRecorderContext
     // 只有确认过的完整批次才允许在下一帧读回。
     std::function<void()> submitFrameGpuQueries;
     std::function<void()> abandonFrameGpuQueries;
+    SurfelGiRuntime* surfelGiRuntime = nullptr;
+    PipelineFactory* surfelGiPipelineFactory = nullptr;
 };
 // Owns the per-frame CPU plumbing that does not depend on RenderSystem's
 // lifetime: dynamic-mesh queue drain, global/shadow UBO construction and the

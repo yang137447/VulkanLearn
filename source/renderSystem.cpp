@@ -6,6 +6,7 @@
 #include "passBarrier.h"
 #include "render/offline/offlineWorldAssets.h"
 #include "render/offline/offlineGroomAsset.h"
+#include "render/postprocess/surfelGiRuntime.h"
 #include "shader/build/contentHash.h"
 #include "shader/reload/shaderReloadCoordinator.h"
 #include <cmath>
@@ -61,6 +62,11 @@
 #include "terrain/terrainPageManager.h"
 #include "terrain/terrainWeightMap.h"
 #include "terrain/terrainLayerTable.h"
+
+RenderSystem::RenderSystem()
+    : materialInstancePreviewAdapter(*this)
+{
+}
 
 RenderSystem::~RenderSystem()
 {
@@ -289,6 +295,7 @@ void RenderSystem::InitializeWorldTransactionResources()
 {
     PROFILE_FUNCTION();
     RenderInitialize();
+    surfelGiRuntime = std::make_unique<VL::SurfelGiRuntime>();
 }
 
 void RenderSystem::FinalizeInitialRenderObjectInitialization()
@@ -1316,6 +1323,8 @@ void RenderSystem::RecordAndSubmitCurrentRenderScene()
         [this] { LogLocalShadowCasterStatistics(); },
         [this] { SubmitFrameGpuQueries(); },
         [this] { AbandonFrameGpuQueries(); },
+        surfelGiRuntime.get(),
+        pipelineFactory,
     };
     frameRecorder.RecordAndSubmitCurrentRenderScene(context);
 }
@@ -1428,6 +1437,7 @@ void RenderSystem::ShutdownRenderObject()
     if (const auto& hairSimulation = RenderGraph::GetInstance().GetHairSimulation())
         hairSimulation->FinishTrace(true);
     offlineCoordinator.reset();
+    surfelGiRuntime.reset();
     offlineDisplay.Shutdown();
     materialInstancePreviewAdapter.Reset();
     if (shaderReloadCoordinator != nullptr)

@@ -48,6 +48,9 @@ public:
     static std::shared_ptr<Texture> CreateEmptyArray(
         VL::RendererBackendVulkan& rendererBackend,
         const EmptyArrayDesc& desc);
+    static std::shared_ptr<Texture> CreateUninitialized2D(
+        VL::RendererBackendVulkan& rendererBackend,
+        const EmptyArrayDesc& desc);
 
     Texture(VL::RendererBackendVulkan& rendererBackend, const std::string& texturePath);
     Texture(
@@ -104,6 +107,10 @@ public:
     inline const vk::DescriptorImageInfo& GetDescriptorInfo() const { return descriptorInfo; }
 private:
     Texture();
+    static std::shared_ptr<Texture> CreateUninitializedImage(
+        VL::RendererBackendVulkan& rendererBackend,
+        const EmptyArrayDesc& desc,
+        vk::ImageViewType viewType);
     void CreateFromHostImage(
         VL::RendererBackendVulkan& rendererBackend,
         const HostImage& cpuImage,

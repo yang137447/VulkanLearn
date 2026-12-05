@@ -69,6 +69,26 @@
 | `source/script/scriptPhysics.*`、`source/script/scriptRuntime.cpp`、`source/world/loading/terrainCollisionInstances.*`、`source/world/world.h` | `contracts/terrain.md`、`contracts/csharp-blueprint-runtime.md`、`contracts/testing.md` | — |
 | `source/scene/validation/**` | `contracts/asset-modify-api.md`、`contracts/terrain.md`、`contracts/vulkanlearn-architecture.html` | — |
 | `source/render/offline/**` | `contracts/vl-offline-rendering.md` | — |
+| `source/render/offline/core/surfelGi.*`、`tool/offline-core-tests/surfel_gi_test.cpp`、`tool/offline-integration-tests/surfel_probe_test.cpp` | `contracts/vl-offline-rendering.md`、`contracts/testing.md` | — |
+| `source/render/offline/core/surfelGiLookup.*`、`source/render/postprocess/surfelGiRuntime.*`、`shader/glsl/pass/surfelGiLookup.glsl`、`config/renderGraphConfig.json` 的 `surfelGiBasis` / `surfelGiBasisUpper`、`tool/renderer-backend-tests/surfel_gi_graph_test.cpp` | `contracts/surfel-gi-runtime.md`、`contracts/vl-offline-rendering.md`、`contracts/testing.md` | — |
+| `shader/glsl/pass/deferredLighting.frag` / `shader/glsl/pass/toneMapping.frag` 的 Surfel GI 调试视图 | `contracts/surfel-gi-runtime.md`、`contracts/debug-runtime-commands.md` | — |
+| `shader/glsl/M_surfelEmitter.*`、`source/render/offline/offlineSceneAdapter.*` 的 Surfel GI adapter | `contracts/surfel-gi-runtime.md`、`contracts/vl-offline-rendering.md`、`contracts/physical-lighting-and-exposure.md` | — |
+| `source/render/postprocess/surfelGiUploadProgress.h`、`tool/validation/surfel/validate-surfel-gi-async.ps1` | `contracts/surfel-gi-runtime.md`、`contracts/descriptor-imageinfo-management.md`、`contracts/testing.md` | — |
+| `tool/validation/surfel/import-sponza-baseline.py`、`tool/validation/surfel/capture-sponza-baseline.ps1` | `contracts/asset-organization.md`、`contracts/texture-asset-json-v1.md`、`contracts/material-param-authoring-and-reflection.md`、`contracts/testing.md` | — |
+| `source/scene/validation/sceneJsonValidator.h` / `schema/scene.schema.json` 的 `surfelGiProxy`、`tool/validation/surfel/make-sponza-gi-proxy.py`、`tool/validation/surfel/profile-sponza-local-gi.ps1` | `contracts/surfel-gi-runtime.md`、`contracts/asset-organization.md`、`contracts/testing.md` | — |
+| `tool/validation/surfel/profile-sponza-query.ps1`、`tool/validation/surfel/capture-sponza-occlusion.ps1` | `contracts/surfel-gi-runtime.md`、`contracts/gpu-pass-timing.md`、`contracts/testing.md` | — |
+| `tool/validation/surfel/compare-surfel-depth-moments.ps1` | `contracts/surfel-gi-runtime.md`、`contracts/testing.md` | — |
+| `tool/validation/surfel/validate-surfel-camera-path.py`、`schema/scene.schema.json` 的 `surfelGiVisibility` | `contracts/surfel-gi-runtime.md`、`contracts/debug-runtime-commands.md`、`contracts/testing.md` | — |
+| `tool/validation/surfel/validate-sponza-zones.py`、`schema/scene.schema.json` 的 `surfelGiZones`、`config/renderGraphConfig.json` 的 `surfelGiBasisThird` / `surfelGiBasisFourth` | `contracts/surfel-gi-runtime.md`、`contracts/asset-organization.md`、`contracts/debug-runtime-commands.md`、`contracts/testing.md` | — |
+| `tool/validation/surfel/validate-sponza-progressive.py`、`source/render/frame/renderFrameRecorder.cpp` 的 Surfel GI 调度输入 | `contracts/surfel-gi-runtime.md`、`contracts/gpu-pass-timing.md`、`contracts/testing.md` | — |
+| `tool/validation/surfel/validate-sponza-bounce.py`、`tool/validation/surfel/validate-sponza-transport.py`、`tool/validation/surfel/validate-sponza-sampling.py` | `contracts/surfel-gi-runtime.md`、`contracts/debug-runtime-commands.md`、`contracts/testing.md` | — |
+| `tool/validation/surfel/validate-sponza-geometric-normal.py` | `contracts/surfel-gi-runtime.md`、`contracts/debug-runtime-commands.md`、`contracts/testing.md` | — |
+| `tool/validation/surfel/validate-surfel-geometric-light.py` | `contracts/surfel-gi-runtime.md`、`contracts/debug-runtime-commands.md`、`contracts/gpu-pass-timing.md`、`contracts/testing.md` | — |
+| `tool/validation/surfel/validate-surfel-tile-receivers.py` | `contracts/surfel-gi-runtime.md`、`contracts/testing.md` | — |
+| `tool/validation/surfel/validate-surfel-tile-gbuffer.py` | `contracts/surfel-gi-runtime.md`、`contracts/debug-runtime-commands.md`、`contracts/gpu-pass-timing.md`、`contracts/testing.md` | — |
+| `tool/validation/surfel/validate-surfel-incremental.py` | `contracts/surfel-gi-runtime.md`、`contracts/gpu-pass-timing.md`、`contracts/testing.md` | — |
+| `shader/glsl/pass/surfelTileFeedback.comp` | `contracts/surfel-gi-runtime.md`、`contracts/descriptor-imageinfo-management.md`、`contracts/testing.md` | — |
+| `shader/glsl/engine/passTemplate/base.frag.glsl`（Surfel GI 蒙皮排除标记） | `contracts/gbuffer-channel-ownership.md`、`contracts/surfel-gi-runtime.md` | — |
 | `source/hair/**`、`tool/hair/**`、`tool/hair-tests/**` | `contracts/tressfx-asset-import.md`、`contracts/gpu-pass-timing.md`、`contracts/scene-wind.md`、`contracts/testing.md` | — |
 | `source/mesh/loader/hair/**`、`shader/glsl/engine/tressfxVertexFactory.glsl`、`shader/glsl/engine/tressfxCoverage.glsl`、`shader/glsl/hair/**`、`tool/material-schema-tests/tressfxMaterialTests.cpp` | `contracts/tressfx-asset-import.md`、`contracts/material-mesh-pass-composition.md`、`contracts/testing.md` | — |
 | `source/physics/**` | `contracts/fracture-core.md` | — |
